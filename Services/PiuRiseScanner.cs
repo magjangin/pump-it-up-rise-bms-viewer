@@ -111,14 +111,16 @@ public static class PiuRiseScanner
 
             int w = tex.m_Width;
             int h = tex.m_Height;
+            long strideL = (long)w * 4;
+            if (strideL <= 0 || strideL > int.MaxValue || (long)h * strideL > bgra.Length)
+                return null;
+            int stride = (int)strideL;
             byte[] flipped = new byte[bgra.Length];
-            int stride = w * 4;
             for (int y = 0; y < h; y++)
             {
                 int srcOffset = (h - 1 - y) * stride;
                 int dstOffset = y * stride;
-                if (srcOffset + stride <= bgra.Length && dstOffset + stride <= flipped.Length)
-                    Buffer.BlockCopy(bgra, srcOffset, flipped, dstOffset, stride);
+                Buffer.BlockCopy(bgra, srcOffset, flipped, dstOffset, stride);
             }
             return (w, h, flipped);
         }

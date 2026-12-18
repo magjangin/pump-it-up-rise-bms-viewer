@@ -5,6 +5,8 @@ namespace PiuRiseBmsViewer.Parsers;
 
 public static class Nx20Parser
 {
+    private const int MaxLanes = 64;
+
     public static ParsedChart Parse(string songId, string chartName, byte[] data)
     {
         if (data.Length < 24 || Encoding.ASCII.GetString(data, 0, 4) != "NX20")
@@ -16,8 +18,13 @@ public static class Nx20Parser
         br.ReadBytes(4); // "NX20"
         int version = br.ReadInt32();
         int nLanes = br.ReadInt32();
+        if (nLanes <= 0 || nLanes > MaxLanes)
+            throw new InvalidDataException($"유효하지 않은 레인 수입니다: {nLanes}");
+
         int unk1 = br.ReadInt32();
         int nMeta = br.ReadInt32();
+        if (nMeta < 0 || (long)nMeta * 8 > data.Length - ms.Position)
+            throw new InvalidDataException($"유효하지 않은 메타데이터 개수입니다: {nMeta}");
 
         var rawSb = new StringBuilder();
         rawSb.AppendLine($"NX20 v{version} | Lanes={nLanes} | Meta={nMeta}");
@@ -28,7 +35,12 @@ public static class Nx20Parser
             rawSb.AppendLine($"  meta[{i}]: key={k}, val={v}");
         }
 
+        if (ms.Position + 4 > data.Length)
+            throw new InvalidDataException("NX20 블록 헤더가 손상되었습니다.");
+
         int nBlocks = br.ReadInt32();
+        if (nBlocks < 0)
+            throw new InvalidDataException($"유효하지 않은 블록 수입니다: {nBlocks}");
         rawSb.AppendLine($"Blocks: {nBlocks}");
 
         var bpmEvents = new List<BpmEvent>();
@@ -42,6 +54,8 @@ public static class Nx20Parser
             br.ReadBytes(4); // Block_h_t
             br.ReadInt32();  // unk
             int nDivs = br.ReadInt32();
+            if (nDivs < 0)
+                throw new InvalidDataException($"유효하지 않은 division 수입니다: {nDivs}");
 
             for (int di = 0; di < nDivs && ms.Position + 32 <= data.Length; di++)
             {
@@ -57,6 +71,8 @@ public static class Nx20Parser
 
                 int nNoteOffset = br.ReadInt32();
                 int nRows = br.ReadInt32();
+                if (nRows < 0)
+                    throw new InvalidDataException($"유효하지 않은 row 수입니다: {nRows}");
 
                 double effBpm = bpm > 0 ? bpm : (lastBpm > 0 ? lastBpm : 120.0);
                 double effBpl = beatPerLine > 0 ? beatPerLine : (nBeatSplit > 0 ? 1.0 / nBeatSplit : 0.25);
@@ -81,7 +97,9 @@ public static class Nx20Parser
 
                     for (int lane = 0; lane < nLanes; lane++)
                     {
-                        uint w = lane == 0 ? first : (ms.Position + 4 <= data.Length ? br.ReadUInt32() : 0u);
+                        if (lane > 0 && ms.Position + 4 > data.Length)
+                            break;
+                        uint w = lane == 0 ? first : br.ReadUInt32();
                         byte attr = (byte)(w & 0xFF);
                         int typ = attr & 0x03;
                         int lng = attr & 0x0C;
