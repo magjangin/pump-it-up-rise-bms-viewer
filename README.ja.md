@@ -7,7 +7,7 @@
 **PUMP IT UP RISE** 専用のスタンドアロン BMS ビューア & エクスポーターです。
 
 ## 主な機能
-- `DataAssets\` 内の暗号化された公式 **NX20** ステップと **MP3** オーディオを復号・解析（450 曲に対応）
+- `DataAssets\` 内の暗号化された公式 **NX20** ステップと **MP3** オーディオを復号・解析（旧環境 450 曲 / 最新 Steam 598 曲で確認）
 - `preview_assets_<ID>\preview_*.bundle` からカバー画像（`Texture2D`）をデコード
 - `#BMSEDITER_PROFILE pump_it_up_rise`（5 キーは `16, 11, 12, 13, 14`、10 キーは `26~24`）形式の `.bms` へ変換
 - フォルダごとの抽出：全難易度の `.bms` + `music.mp3` + `cover.png`
@@ -27,5 +27,6 @@
 ## ビルドと実行
 ```powershell
 dotnet build PiuRiseBmsViewer.csproj -c Release
+dotnet test PiuRiseBmsViewer.Tests\PiuRiseBmsViewer.Tests.csproj -c Release
 dotnet run --project PiuRiseBmsViewer.csproj -c Release
 ```

@@ -19,12 +19,15 @@ public partial class MainWindow : Window
     private SongEntry? _currentSong;
     private ParsedChart? _currentChart;
     private WriteableBitmap? _currentCoverBitmap;
+    private readonly List<WriteableBitmap> _bitmapsToDispose = [];
     private string _currentBms = string.Empty;
     private string _currentWarning = string.Empty;
     // 늦게 끝난 이전 로드 결과가 현재 선택을 덮어쓰지 않도록 요청 세대 번호로 구분
+    private int _scanGeneration;
     private int _songLoadGeneration;
     private int _chartLoadGeneration;
     private bool _exportBusy;
+    private bool _isClosed;
 
     public MainWindow()
     {
@@ -33,36 +36,51 @@ public partial class MainWindow : Window
         _ = ScanAsync();
     }
 
+    protected override void OnClosed(EventArgs e)
+    {
+        _isClosed = true;
+        CoverImage.Source = null;
+        _currentCoverBitmap?.Dispose();
+        _currentCoverBitmap = null;
+        DisposeRetiredBitmaps();
+        base.OnClosed(e);
+    }
+
     private void OnScanClicked(object? sender, RoutedEventArgs e) => _ = ScanAsync();
 
     private async Task ScanAsync()
     {
         string root = PathBox.Text ?? string.Empty;
         StatusText.Text = "스캔 중...";
+        int scanGen = ++_scanGeneration;
         _songLoadGeneration++;
         _chartLoadGeneration++;
         SongList.ItemsSource = null;
         ChartCombo.ItemsSource = null;
         _currentSong = null;
         _currentChart = null;
-        _currentCoverBitmap = null;
+        _currentSlots = [];
         _currentBms = string.Empty;
         _currentWarning = string.Empty;
         CoverImage.Source = null;
+        ReplaceCoverBitmap(null);
         NoCoverText.IsVisible = true;
         SongTitleText.Text = "곡을 선택하세요";
+        ClearChartPreview();
         UpdateExportButtons();
 
         try
         {
             var songs = await Task.Run(() => PiuRiseScanner.ScanSongs(root));
+            if (_isClosed || scanGen != _scanGeneration) return;
             _allSongs = songs.ToList();
             ApplyFilter();
             StatusText.Text = $"{_allSongs.Count}곡 발견";
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"스캔 실패: {ex.Message}";
+            if (!_isClosed && scanGen == _scanGeneration)
+                StatusText.Text = $"스캔 실패: {ex.Message}";
         }
     }
 
@@ -91,16 +109,17 @@ public partial class MainWindow : Window
         _currentWarning = string.Empty;
         _currentSlots = [];
         UpdateExportButtons();
-        _currentCoverBitmap = null;
+        CoverImage.Source = null;
+        ReplaceCoverBitmap(null);
         SongTitleText.Text = song.Title;
         ChartCombo.ItemsSource = null;
-        CoverImage.Source = null;
+        ClearChartPreview();
         NoCoverText.IsVisible = true;
 
         try
         {
             var cover = await Task.Run(() => PiuRiseScanner.LoadCoverBgra(song));
-            if (generation != _songLoadGeneration) return; // 그 사이 다른 곡이 선택됨
+            if (_isClosed || generation != _songLoadGeneration) return; // 그 사이 다른 곡이 선택됨
             if (cover is { } c)
             {
                 var wb = new WriteableBitmap(
@@ -110,7 +129,7 @@ public partial class MainWindow : Window
                     AlphaFormat.Unpremul);
                 using (var fb = wb.Lock())
                     Marshal.Copy(c.Bgra, 0, fb.Address, Math.Min(c.Bgra.Length, fb.RowBytes * c.Height));
-                _currentCoverBitmap = wb;
+                ReplaceCoverBitmap(wb);
                 CoverImage.Source = wb;
                 NoCoverText.IsVisible = false;
             }
@@ -122,24 +141,23 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (generation == _songLoadGeneration)
+            if (!_isClosed && generation == _songLoadGeneration)
                 StatusText.Text = $"로드 실패: {ex.Message}";
         }
     }
 
     private async void OnChartSelected(object? sender, SelectionChangedEventArgs e)
     {
-        int songIdx = SongList.SelectedIndex;
+        var song = _currentSong;
         int chartIdx = ChartCombo.SelectedIndex;
-        if (songIdx < 0 || songIdx >= _filteredSongs.Count) return;
-        if (chartIdx < 0 || chartIdx >= _currentSlots.Count) return;
+        if (song == null || chartIdx < 0 || chartIdx >= _currentSlots.Count) return;
 
-        var song = _filteredSongs[songIdx];
         var slot = _currentSlots[chartIdx];
         int generation = ++_chartLoadGeneration;
         _currentChart = null;
         _currentBms = string.Empty;
         _currentWarning = string.Empty;
+        ClearChartPreview();
         UpdateExportButtons();
         StatusText.Text = $"{song.Id} / {slot.Name} 복호화 및 변환 중...";
 
@@ -147,7 +165,7 @@ public partial class MainWindow : Window
         {
             var chart = await Task.Run(() => PiuRiseScanner.LoadChart(song, slot));
             var export = await Task.Run(() => BmsExporter.Export(chart, song.Title));
-            if (generation != _chartLoadGeneration) return; // 그 사이 다른 곡/차트가 선택됨
+            if (_isClosed || generation != _chartLoadGeneration) return; // 그 사이 다른 곡/차트가 선택됨
             string bms = export.Text;
             _currentChart = chart;
             _currentBms = bms;
@@ -162,7 +180,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            if (generation == _chartLoadGeneration)
+            if (!_isClosed && generation == _chartLoadGeneration)
                 StatusText.Text = $"차트 파싱 실패: {ex.Message}";
         }
     }
@@ -240,7 +258,6 @@ public partial class MainWindow : Window
             StatusText.Text = $"{song.Id} 추출 중 (mp3 + 커버 + BMS)...";
 
             string outDir = Path.Combine(parentDir, FileNameSanitizer.Sanitize(song.Id, "song"));
-            Directory.CreateDirectory(outDir);
 
             int bmsSaved = 0;
             int mergedNotes = 0;
@@ -248,6 +265,7 @@ public partial class MainWindow : Window
             bool audioSaved = false;
             await Task.Run(() =>
             {
+                Directory.CreateDirectory(outDir);
                 var audio = PiuRiseScanner.ExtractAudioBytes(song);
                 if (audio is { } a)
                 {
@@ -297,7 +315,34 @@ public partial class MainWindow : Window
     private void EndExport()
     {
         _exportBusy = false;
+        DisposeRetiredBitmaps();
         UpdateExportButtons();
+    }
+
+    private void ReplaceCoverBitmap(WriteableBitmap? next)
+    {
+        if (_currentCoverBitmap != null)
+        {
+            if (_exportBusy)
+                _bitmapsToDispose.Add(_currentCoverBitmap);
+            else
+                _currentCoverBitmap.Dispose();
+        }
+        _currentCoverBitmap = next;
+    }
+
+    private void DisposeRetiredBitmaps()
+    {
+        foreach (var bmp in _bitmapsToDispose)
+            bmp.Dispose();
+        _bitmapsToDispose.Clear();
+    }
+
+    private void ClearChartPreview()
+    {
+        ChartInfoText.Text = "곡과 차트를 선택하면 커버와 BMS가 표시됩니다.";
+        BmsPreviewBox.Text = string.Empty;
+        RawPreviewBox.Text = string.Empty;
     }
 
     /// <summary>내보내기 중에는 버튼을 잠그고, 끝나면 현재 로드 상태에 맞춰 다시 켠다.</summary>

@@ -97,4 +97,135 @@ public sealed class PiuRiseCoreTests
         Assert.Throws<InvalidDataException>(() => Nx20Parser.Parse("1001", "S10", Build(-1, 0)));
         Assert.Throws<InvalidDataException>(() => Nx20Parser.Parse("1001", "S10", Build(1, -1)));
     }
+
+    [Fact]
+    public void Nx20Parser_ReadsDivisionMetaPairsBeforeRows()
+    {
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms);
+        bw.Write("NX20"u8.ToArray());
+        bw.Write(2);     // version
+        bw.Write(5);     // nLanes
+        bw.Write(0);     // unk1
+        bw.Write(0);     // nMeta
+        bw.Write(2);     // nBlocks
+
+        // Block 0: 2 division metadata pairs before nRows (like code 200 and 999)
+        bw.Write(new byte[4]);
+        bw.Write(0);
+        bw.Write(1);     // nDivs
+        bw.Write(0f);    // msStart
+        bw.Write(150f);  // bpm
+        bw.Write(0.25f); // beatPerLine
+        bw.Write(0f);    // msGap
+        bw.Write(1f);    // speed
+        bw.Write((byte)4);
+        bw.Write((byte)4);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write(2);     // nDivMeta
+        bw.Write(200); bw.Write(3);
+        bw.Write(999); bw.Write(1);
+        bw.Write(1);     // actual nRows
+        bw.Write(0x01u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
+
+        // Block 1: confirms stream stayed aligned after divMeta
+        bw.Write(new byte[4]);
+        bw.Write(0);
+        bw.Write(1);     // nDivs
+        bw.Write(100f);  // msStart
+        bw.Write(150f);  // bpm
+        bw.Write(0.25f); // beatPerLine
+        bw.Write(0f);
+        bw.Write(1f);
+        bw.Write((byte)4);
+        bw.Write((byte)4);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write(0);     // nDivMeta
+        bw.Write(1);     // nRows
+        bw.Write(0u); bw.Write(0u); bw.Write(0x01u); bw.Write(0u); bw.Write(0u);
+        bw.Flush();
+
+        var chart = Nx20Parser.Parse("1001", "S10", ms.ToArray());
+        Assert.Equal(2, chart.Notes.Count);
+        Assert.Equal(0, chart.Notes[0].LaneIndex);
+        Assert.Equal(2, chart.Notes[1].LaneIndex);
+        Assert.Contains("divMeta[0.0.0]: key=200, val=3", chart.RawPreviewText);
+        Assert.Contains("divMeta[0.0.1]: key=999, val=1", chart.RawPreviewText);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(100000)]
+    public void Nx20Parser_RejectsInvalidDivisionMetaCount(int nDivMeta)
+    {
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms);
+        bw.Write("NX20"u8.ToArray());
+        bw.Write(2);
+        bw.Write(5);
+        bw.Write(0);
+        bw.Write(0);
+        bw.Write(1);
+        bw.Write(new byte[4]);
+        bw.Write(0);
+        bw.Write(1);
+        bw.Write(0f);
+        bw.Write(120f);
+        bw.Write(0.25f);
+        bw.Write(0f);
+        bw.Write(1f);
+        bw.Write((byte)4);
+        bw.Write((byte)4);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write(nDivMeta);
+        bw.Write(0);
+        bw.Flush();
+
+        Assert.Throws<InvalidDataException>(() => Nx20Parser.Parse("1001", "S10", ms.ToArray()));
+    }
+
+    [Fact]
+    public void Nx20Parser_HandlesNonFiniteFloatsSafely()
+    {
+        static byte[] Build(float msStart, float bpm, float bpl)
+        {
+            using var ms = new MemoryStream();
+            using var bw = new BinaryWriter(ms);
+            bw.Write("NX20"u8.ToArray());
+            bw.Write(2);
+            bw.Write(5);
+            bw.Write(0);
+            bw.Write(0);
+            bw.Write(1);
+            bw.Write(new byte[4]);
+            bw.Write(0);
+            bw.Write(1);
+            bw.Write(msStart);
+            bw.Write(bpm);
+            bw.Write(bpl);
+            bw.Write(0f);
+            bw.Write(1f);
+            bw.Write((byte)4);
+            bw.Write((byte)4);
+            bw.Write((byte)0);
+            bw.Write((byte)0);
+            bw.Write(0);
+            bw.Write(1);
+            bw.Write(0x01u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
+            bw.Flush();
+            return ms.ToArray();
+        }
+
+        Assert.Throws<InvalidDataException>(() => Nx20Parser.Parse("1001", "S10", Build(float.NaN, 120f, 0.25f)));
+        Assert.Throws<InvalidDataException>(() => Nx20Parser.Parse("1001", "S10", Build(float.PositiveInfinity, 120f, 0.25f)));
+
+        var chart = Nx20Parser.Parse("1001", "S10", Build(0f, float.PositiveInfinity, float.PositiveInfinity));
+        Assert.Equal(120.0, chart.InitialBpm);
+        Assert.Single(chart.Notes);
+        Assert.True(double.IsFinite(chart.Notes[0].TimeSec));
+        Assert.True(double.IsFinite(chart.Notes[0].MeasureBeat));
+    }
 }

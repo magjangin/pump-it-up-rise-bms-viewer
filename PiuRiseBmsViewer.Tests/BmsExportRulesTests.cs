@@ -76,6 +76,39 @@ public sealed class BmsExportRulesTests
         Assert.Equal("s10 (2).bms", FileNameSanitizer.MakeUniqueFileName("s10", ".bms", used));
     }
 
+    [Fact]
+    public void BmsEventGrid_RejectsNonFiniteAndOverflowBeats()
+    {
+        var grid = new BmsEventGrid();
+        Assert.False(grid.PlaceTap(double.NaN, "16", "01"));
+        Assert.False(grid.PlaceTap(double.PositiveInfinity, "16", "01"));
+        Assert.False(grid.PlaceTap(double.MaxValue, "16", "01"));
+        Assert.False(grid.PlaceHold(0.0, double.NaN, "16", "02", "03"));
+        Assert.Equal(4, grid.MergedCount);
+
+        var sb = new System.Text.StringBuilder();
+        grid.AppendLines(sb);
+        Assert.Equal(string.Empty, sb.ToString());
+    }
+
+    [Fact]
+    public void BmsExporter_GuardsInvalidInitialAndChangeBpms()
+    {
+        var chart = new ParsedChart(
+            "1001",
+            "S10",
+            5,
+            0.0,
+            1.0,
+            [new ParsedNote(0.0, 0.0, 0.0, 0.0, 0)],
+            [new BpmEvent(0.0, 0.0, 0.0), new BpmEvent(0.5, 0.25, 0.0001), new BpmEvent(1.0, 0.5, double.NaN)],
+            "raw");
+
+        string bms = BmsExporter.ToBms(chart);
+        Assert.Contains("#BPM 120" + Environment.NewLine, bms);
+        Assert.DoesNotContain("#BPM01", bms);
+    }
+
     private static byte[] BuildNx20(float msStart, float bpm, float beatPerLine, uint[][] rows)
     {
         using var ms = new MemoryStream();

@@ -7,7 +7,7 @@
 A standalone BMS viewer & exporter for **PUMP IT UP RISE**.
 
 ## Features
-- Decrypts and parses the encrypted official **NX20** steps and **MP3** audio in `DataAssets\` (450 songs supported)
+- Decrypts and parses the encrypted official **NX20** steps and **MP3** audio in `DataAssets\` (verified on 450 songs / latest Steam 598 songs)
 - Decodes cover art (`Texture2D`) from `preview_assets_<ID>\preview_*.bundle`
 - Converts to `.bms` in the `#BMSEDITER_PROFILE pump_it_up_rise` format (`16, 11, 12, 13, 14` for 5 keys and `26~24` for 10 keys)
 - Whole-folder export: `.bms` for every difficulty + `music.mp3` + `cover.png`
@@ -27,5 +27,6 @@ A standalone BMS viewer & exporter for **PUMP IT UP RISE**.
 ## Build & Run
 ```powershell
 dotnet build PiuRiseBmsViewer.csproj -c Release
+dotnet test PiuRiseBmsViewer.Tests\PiuRiseBmsViewer.Tests.csproj -c Release
 dotnet run --project PiuRiseBmsViewer.csproj -c Release
 ```

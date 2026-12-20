@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
 using AssetsTools.NET.Texture;
@@ -8,6 +9,7 @@ namespace PiuRiseBmsViewer.Services;
 
 public static class PiuRiseScanner
 {
+    private static readonly string[] Modes = ["Single", "HalfDouble", "Double"];
     public static string GetDefaultGamePath() =>
         Directory.Exists(@"H:\pump it up hwa")
             ? @"H:\pump it up hwa"
@@ -39,7 +41,7 @@ public static class PiuRiseScanner
             if (string.IsNullOrWhiteSpace(songId)) continue;
 
             var charts = new List<ChartSlot>();
-            foreach (var mode in new[] { "Single", "HalfDouble", "Double" })
+            foreach (var mode in Modes)
             {
                 for (int lv = 1; lv <= 28; lv++)
                 {
@@ -63,7 +65,7 @@ public static class PiuRiseScanner
                 ? Path.Combine(dataAssetsDir, audioHash)
                 : null;
 
-            string? coverBundle = Directory.GetFiles(dir, "preview_*.bundle")
+            string? coverBundle = Directory.EnumerateFiles(dir, "preview_*.bundle")
                 .FirstOrDefault(f => !Path.GetFileName(f).StartsWith("previewvideo_", StringComparison.OrdinalIgnoreCase));
 
             songs.Add(new SongEntry(songId, $"Song {songId}", dataAssetsDir, charts, coverBundle, audioPath));
@@ -94,7 +96,9 @@ public static class PiuRiseScanner
         try
         {
             var bun = am.LoadBundleFile(song.CoverBundlePath, unpackIfPacked: true);
+            if (bun == null) return null;
             var afile = am.LoadAssetsFileFromBundle(bun, 0, loadDeps: false);
+            if (afile == null) return null;
             var texInfo = afile.file.GetAssetsOfType(AssetClassID.Texture2D).FirstOrDefault();
             if (texInfo == null) return null;
 
@@ -115,7 +119,7 @@ public static class PiuRiseScanner
             if (strideL <= 0 || strideL > int.MaxValue || (long)h * strideL > bgra.Length)
                 return null;
             int stride = (int)strideL;
-            byte[] flipped = new byte[bgra.Length];
+            byte[] flipped = new byte[h * stride];
             for (int y = 0; y < h; y++)
             {
                 int srcOffset = (h - 1 - y) * stride;
@@ -124,8 +128,9 @@ public static class PiuRiseScanner
             }
             return (w, h, flipped);
         }
-        catch
+        catch (Exception ex)
         {
+            Trace.TraceWarning($"[PiuRiseScanner] 커버 디코딩 실패 ({song.Id}): {ex.Message}");
             return null;
         }
         finally
@@ -150,8 +155,9 @@ public static class PiuRiseScanner
             }
             return (dec, ext);
         }
-        catch
+        catch (Exception ex)
         {
+            Trace.TraceWarning($"[PiuRiseScanner] 오디오 추출 실패 ({song.Id}): {ex.Message}");
             return null;
         }
     }

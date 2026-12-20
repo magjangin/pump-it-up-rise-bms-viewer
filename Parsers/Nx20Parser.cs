@@ -12,7 +12,7 @@ public static class Nx20Parser
         if (data.Length < 24 || Encoding.ASCII.GetString(data, 0, 4) != "NX20")
             throw new InvalidDataException("유효한 NX20 스텝 파일이 아닙니다.");
 
-        using var ms = new MemoryStream(data);
+        using var ms = new MemoryStream(data, writable: false);
         using var br = new BinaryReader(ms);
 
         br.ReadBytes(4); // "NX20"
@@ -69,16 +69,34 @@ public static class Nx20Parser
                 byte bmFlags = br.ReadByte();
                 byte reserved = br.ReadByte();
 
-                int nNoteOffset = br.ReadInt32();
+                int nDivMeta = br.ReadInt32();
+                if (nDivMeta < 0 || (long)nDivMeta * 8 > data.Length - ms.Position)
+                    throw new InvalidDataException($"유효하지 않은 division 메타데이터 개수입니다: {nDivMeta}");
+                for (int ei = 0; ei < nDivMeta; ei++)
+                {
+                    int ek = br.ReadInt32();
+                    int ev = br.ReadInt32();
+                    rawSb.AppendLine($"  divMeta[{bi}.{di}.{ei}]: key={ek}, val={ev}");
+                }
+
+                if (ms.Position + 4 > data.Length)
+                    throw new InvalidDataException("NX20 division row 헤더가 손상되었습니다.");
+
                 int nRows = br.ReadInt32();
                 if (nRows < 0)
                     throw new InvalidDataException($"유효하지 않은 row 수입니다: {nRows}");
 
-                double effBpm = bpm > 0 ? bpm : (lastBpm > 0 ? lastBpm : 120.0);
-                double effBpl = beatPerLine > 0 ? beatPerLine : (nBeatSplit > 0 ? 1.0 / nBeatSplit : 0.25);
+                if (!float.IsFinite(msStart))
+                    throw new InvalidDataException($"유효하지 않은 msStart 값입니다: {msStart}");
+
+                bool hasValidBpm = float.IsFinite(bpm) && bpm > 0;
+                double effBpm = hasValidBpm ? bpm : (lastBpm > 0 ? lastBpm : 120.0);
+                double effBpl = float.IsFinite(beatPerLine) && beatPerLine > 0
+                    ? beatPerLine
+                    : (nBeatSplit > 0 ? 1.0 / nBeatSplit : 0.25);
                 double msPerLine = 60000.0 / effBpm * effBpl;
 
-                if (bpm > 0 && Math.Abs(bpm - lastBpm) > 0.001)
+                if (hasValidBpm && Math.Abs(bpm - lastBpm) > 0.001)
                 {
                     bpmEvents.Add(new BpmEvent(msStart / 1000.0, curMeasureBeat, bpm));
                     lastBpm = bpm;

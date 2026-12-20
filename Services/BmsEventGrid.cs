@@ -17,6 +17,8 @@ public sealed class BmsEventGrid
     public const int FineTicks = 768;
     private const int FinePerBase = FineTicks / BaseTicks;
     private const double SameTimeEpsilon = 1e-9;
+    private const double MaxBeat = int.MaxValue - 1;
+    private const long MaxPos = ((long)int.MaxValue + 1) * FineTicks - 1;
 
     private readonly record struct Slot(string Code, bool IsEnd, double Beat);
 
@@ -28,6 +30,11 @@ public sealed class BmsEventGrid
     /// <summary>단노트/BPM 등 단일 이벤트 배치. 실패 시 MergedCount 증가 후 false.</summary>
     public bool PlaceTap(double beat, string channel, string code, string? spareChannel = null)
     {
+        if (!IsValidBeat(beat))
+        {
+            MergedCount++;
+            return false;
+        }
         foreach (var ch in Candidates(channel, spareChannel))
         {
             long pos = Resolve(ch, beat, isEnd: false, minPos: long.MinValue);
@@ -45,6 +52,11 @@ public sealed class BmsEventGrid
     /// </summary>
     public bool PlaceHold(double startBeat, double endBeat, string channel, string startCode, string endCode, string? spareChannel = null)
     {
+        if (!IsValidBeat(startBeat) || !IsValidBeat(endBeat))
+        {
+            MergedCount++;
+            return false;
+        }
         foreach (var ch in Candidates(channel, spareChannel))
         {
             long sp = Resolve(ch, startBeat, isEnd: false, minPos: long.MinValue);
@@ -94,6 +106,8 @@ public sealed class BmsEventGrid
             yield return spareChannel;
     }
 
+    private static bool IsValidBeat(double beat) => double.IsFinite(beat) && beat <= MaxBeat;
+
     /// <summary>기존 출력과 같은 192분할 반올림 위치(768분할 절대 칸 번호).</summary>
     private static long BasePos(double beat)
     {
@@ -109,10 +123,12 @@ public sealed class BmsEventGrid
     private long Resolve(string channel, double beat, bool isEnd, long minPos)
     {
         long g = BasePos(beat);
+        if (g < 0 || g > MaxPos)
+            return -1;
         if (g < minPos)
         {
             // 192분할로는 시작과 같은 칸이 되는 아주 짧은 홀드: 시작 바로 다음 1/768 칸
-            return minPos - g <= FinePerBase && IsFree(channel, minPos) ? minPos : -1;
+            return minPos <= MaxPos && minPos - g <= FinePerBase && IsFree(channel, minPos) ? minPos : -1;
         }
         if (!_slots.TryGetValue((channel, g), out var existing))
             return g;
@@ -138,7 +154,7 @@ public sealed class BmsEventGrid
             return -1; // 같은 채널, 같은 시각: 진짜 동시 노트
         }
 
-        if (alt < 0 || alt < minPos) return -1;
+        if (alt < 0 || alt < minPos || alt > MaxPos) return -1;
         return IsFree(channel, alt) ? alt : -1;
     }
 

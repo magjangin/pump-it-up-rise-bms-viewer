@@ -22,12 +22,15 @@ public static class BmsExporter
 
     public static BmsExportResult Export(ParsedChart chart, string? titleOverride = null)
     {
+        double initialBpm = double.IsFinite(chart.InitialBpm) && chart.InitialBpm > 0
+            ? Math.Round(chart.InitialBpm, 3)
+            : 120.0;
         var sb = new StringBuilder();
         sb.AppendLine("*---------------------- HEADER FIELD");
         sb.AppendLine("#PLAYER 1");
         sb.AppendLine($"#TITLE {titleOverride ?? chart.SongId} [{chart.ChartName}]");
         sb.AppendLine("#SUBTITLE PUMP IT UP RISE");
-        sb.AppendLine($"#BPM {chart.InitialBpm.ToString("0.###", CultureInfo.InvariantCulture)}");
+        sb.AppendLine($"#BPM {initialBpm.ToString("0.###", CultureInfo.InvariantCulture)}");
         sb.AppendLine("#BMSEDITER_PROFILE pump_it_up_rise");
 
         var warnings = new List<string>();
@@ -39,6 +42,8 @@ public static class BmsExporter
         foreach (var ev in chart.BpmEvents.Skip(1))
         {
             double key = Math.Round(ev.Bpm, 3);
+            if (!double.IsFinite(key) || key <= 0)
+                continue;
             if (!bpmIds.ContainsKey(key))
             {
                 if (bpmIds.Count >= MaxBpmTableSize)
