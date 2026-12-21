@@ -228,4 +228,37 @@ public sealed class PiuRiseCoreTests
         Assert.True(double.IsFinite(chart.Notes[0].TimeSec));
         Assert.True(double.IsFinite(chart.Notes[0].MeasureBeat));
     }
+
+    [Fact]
+    public void Nx20Parser_GuardsExtremeMsPerLineOverflow()
+    {
+        using var ms = new MemoryStream();
+        using var bw = new BinaryWriter(ms);
+        bw.Write("NX20"u8.ToArray());
+        bw.Write(2);
+        bw.Write(5);
+        bw.Write(0);
+        bw.Write(0);
+        bw.Write(1);
+        bw.Write(new byte[4]);
+        bw.Write(0);
+        bw.Write(1);
+        bw.Write(0f);
+        bw.Write(1e-38f); // 60000 / bpm * bpl overflows double
+        bw.Write(1e38f);
+        bw.Write(0f);
+        bw.Write(1f);
+        bw.Write((byte)4);
+        bw.Write((byte)4);
+        bw.Write((byte)0);
+        bw.Write((byte)0);
+        bw.Write(0);
+        bw.Write(1);
+        bw.Write(0x01u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
+        bw.Flush();
+
+        var chart = Nx20Parser.Parse("1001", "S10", ms.ToArray());
+        Assert.Single(chart.Notes);
+        Assert.True(double.IsFinite(chart.Notes[0].TimeSec));
+    }
 }

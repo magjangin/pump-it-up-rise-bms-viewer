@@ -109,6 +109,46 @@ public sealed class BmsExportRulesTests
         Assert.DoesNotContain("#BPM01", bms);
     }
 
+    [Fact]
+    public void BmsExporter_FallsBackWhenInitialBpmRoundsToZeroAndIgnoresNonFiniteMinBeat()
+    {
+        var chart = new ParsedChart(
+            "1001",
+            "S10",
+            5,
+            0.0001,
+            1.0,
+            [
+                new ParsedNote(0.0, 0.0, double.NegativeInfinity, 0.0, 0),
+                new ParsedNote(0.0, 0.0, 0.0, 0.0, 1),
+            ],
+            [new BpmEvent(0.0, 0.0, 0.0001)],
+            "raw");
+
+        var result = BmsExporter.Export(chart);
+        Assert.Contains("#BPM 120" + Environment.NewLine, result.Text);
+        Assert.Contains("#00011:01" + Environment.NewLine, result.Text);
+        Assert.Equal(1, result.MergedNotes);
+    }
+
+    [Fact]
+    public void BmsExporter_OmitsNonFiniteOffset()
+    {
+        var chart = new ParsedChart(
+            "1001",
+            "S10",
+            5,
+            150.0,
+            1.0,
+            [new ParsedNote(0.0, 0.0, 0.0, 0.0, 0)],
+            [new BpmEvent(double.PositiveInfinity, 0.0, 150.0)],
+            "raw");
+
+        var result = BmsExporter.Export(chart);
+        Assert.DoesNotContain("#BMSEDITER_OFFSET", result.Text);
+        Assert.Empty(result.Warnings);
+    }
+
     private static byte[] BuildNx20(float msStart, float bpm, float beatPerLine, uint[][] rows)
     {
         using var ms = new MemoryStream();

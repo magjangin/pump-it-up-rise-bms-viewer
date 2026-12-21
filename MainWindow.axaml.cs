@@ -13,6 +13,8 @@ namespace PiuRiseBmsViewer;
 
 public partial class MainWindow : Window
 {
+    private static readonly System.Text.UTF8Encoding Utf8NoBom = new(false);
+
     private List<SongEntry> _allSongs = [];
     private List<SongEntry> _filteredSongs = [];
     private List<ChartSlot> _currentSlots = [];
@@ -163,8 +165,11 @@ public partial class MainWindow : Window
 
         try
         {
-            var chart = await Task.Run(() => PiuRiseScanner.LoadChart(song, slot));
-            var export = await Task.Run(() => BmsExporter.Export(chart, song.Title));
+            var (chart, export) = await Task.Run(() =>
+            {
+                var c = PiuRiseScanner.LoadChart(song, slot);
+                return (c, BmsExporter.Export(c, song.Title));
+            });
             if (_isClosed || generation != _chartLoadGeneration) return; // 그 사이 다른 곡/차트가 선택됨
             string bms = export.Text;
             _currentChart = chart;
@@ -200,15 +205,17 @@ public partial class MainWindow : Window
                 SuggestedFileName = FileNameSanitizer.Sanitize($"{chart.SongId}_{chart.ChartName}", "chart") + ".bms",
                 DefaultExtension = "bms",
             });
-            if (file == null) return;
+            if (_isClosed || file == null) return;
             await using var stream = await file.OpenWriteAsync();
-            await using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
+            await using var writer = new StreamWriter(stream, Utf8NoBom);
             await writer.WriteAsync(bms);
-            StatusText.Text = WithWarning($"저장됨: {file.Name}", warning);
+            if (!_isClosed)
+                StatusText.Text = WithWarning($"저장됨: {file.Name}", warning);
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"저장 실패: {ex.Message}";
+            if (!_isClosed)
+                StatusText.Text = $"저장 실패: {ex.Message}";
         }
         finally
         {
@@ -224,11 +231,13 @@ public partial class MainWindow : Window
         try
         {
             await Clipboard.SetTextAsync(bms);
-            StatusText.Text = "BMS 텍스트를 클립보드에 복사했습니다.";
+            if (!_isClosed)
+                StatusText.Text = "BMS 텍스트를 클립보드에 복사했습니다.";
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"복사 실패: {ex.Message}";
+            if (!_isClosed)
+                StatusText.Text = $"복사 실패: {ex.Message}";
         }
         finally
         {
@@ -251,7 +260,7 @@ public partial class MainWindow : Window
                 Title = "추출할 상위 폴더 선택",
                 AllowMultiple = false
             });
-            if (folders.Count == 0) return;
+            if (_isClosed || folders.Count == 0) return;
             string? parentDir = folders[0].TryGetLocalPath();
             if (string.IsNullOrEmpty(parentDir)) return;
 
@@ -279,12 +288,14 @@ public partial class MainWindow : Window
                     var chart = PiuRiseScanner.LoadChart(song, slot);
                     var export = BmsExporter.Export(chart, song.Title);
                     string fileName = FileNameSanitizer.MakeUniqueFileName(slot.Name, ".bms", usedNames, "chart");
-                    File.WriteAllText(Path.Combine(outDir, fileName), export.Text, new System.Text.UTF8Encoding(false));
+                    File.WriteAllText(Path.Combine(outDir, fileName), export.Text, Utf8NoBom);
                     bmsSaved++;
                     mergedNotes += export.MergedNotes;
                     warnings.AddRange(export.Warnings);
                 }
             });
+
+            if (_isClosed) return; // 창이 닫히면서 coverBmp가 이미 Dispose됨
 
             if (coverBmp != null)
             {
@@ -298,7 +309,8 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            StatusText.Text = $"추출 실패: {ex.Message}";
+            if (!_isClosed)
+                StatusText.Text = $"추출 실패: {ex.Message}";
         }
         finally
         {

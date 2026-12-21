@@ -95,6 +95,8 @@ public static class Nx20Parser
                     ? beatPerLine
                     : (nBeatSplit > 0 ? 1.0 / nBeatSplit : 0.25);
                 double msPerLine = 60000.0 / effBpm * effBpl;
+                if (!double.IsFinite(msPerLine))
+                    msPerLine = 0.0;
 
                 if (hasValidBpm && Math.Abs(bpm - lastBpm) > 0.001)
                 {
@@ -104,8 +106,10 @@ public static class Nx20Parser
 
                 rawSb.AppendLine($"Block {bi}.{di}: msStart={msStart:0.#}, BPM={bpm:0.##}, split={nBeatSplit}, bpl={effBpl:0.###}, rows={nRows}");
 
+                int rowsRead = 0;
                 for (int r = 0; r < nRows && ms.Position + 4 <= data.Length; r++)
                 {
+                    rowsRead++;
                     double rowSec = (msStart + r * msPerLine) / 1000.0;
                     double rowBeat = curMeasureBeat + (r * effBpl) / 4.0;
 
@@ -146,7 +150,7 @@ public static class Nx20Parser
                     }
                 }
 
-                curMeasureBeat += (nRows * effBpl) / 4.0;
+                curMeasureBeat += (rowsRead * effBpl) / 4.0;
             }
         }
 
