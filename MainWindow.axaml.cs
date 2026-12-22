@@ -207,6 +207,7 @@ public partial class MainWindow : Window
             });
             if (_isClosed || file == null) return;
             await using var stream = await file.OpenWriteAsync();
+            if (stream.CanSeek) stream.SetLength(0); // 더 긴 기존 파일을 덮어쓸 때 뒷부분이 남지 않게
             await using var writer = new StreamWriter(stream, Utf8NoBom);
             await writer.WriteAsync(bms);
             if (!_isClosed)

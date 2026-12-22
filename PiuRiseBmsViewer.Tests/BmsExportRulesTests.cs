@@ -50,11 +50,14 @@ public sealed class BmsExportRulesTests
     }
 
     [Fact]
-    public void Export_ReportsSimultaneousNotesOnSameChannel()
+    public void Export_KeepsSimultaneousNotesAndReportsOnlyWhatDoesNotFit()
     {
-        var notes = new List<ParsedNote> { new(0.4, 0.4, 0.25, 0.25, 1), new(0.4, 0.4, 0.25, 0.25, 1) };
-        var result = BmsExporter.Export(new ParsedChart("1001", "S10", 5, 150.0, 2.0, notes, [new BpmEvent(0, 0, 150.0)], "raw"));
+        ParsedNote tap = new(0.4, 0.4, 0.25, 0.25, 1);
+        BmsExportResult Run(int count) => BmsExporter.Export(new ParsedChart(
+            "1001", "S10", 5, 150.0, 2.0, Enumerable.Repeat(tap, count).ToList(), [new BpmEvent(0, 0, 150.0)], "raw"));
 
+        Assert.Equal(0, Run(2).MergedNotes); // 두 번째는 1/768마디 옆 칸
+        var result = Run(4);
         Assert.Equal(1, result.MergedNotes);
         Assert.Contains("1개 노트가 겹쳐 합쳐졌습니다", result.WarningText);
     }
@@ -74,6 +77,21 @@ public sealed class BmsExportRulesTests
         var used = FileNameSanitizer.CreateNameSet();
         Assert.Equal("S10.bms", FileNameSanitizer.MakeUniqueFileName("S10", ".bms", used));
         Assert.Equal("s10 (2).bms", FileNameSanitizer.MakeUniqueFileName("s10", ".bms", used));
+    }
+
+    [Fact]
+    public void BmsEventGrid_KeepsShortHoldRollsAtExactFinePositions()
+    {
+        // 1028 HalfDouble 19: 1/256마디 간격, 길이 1/384마디 홀드 연타. 192분할로 반올림하면 넷 중 하나가 사라졌다
+        var grid = new BmsEventGrid();
+        for (int i = 0; i < 256; i++)
+            Assert.True(grid.PlaceHold(i * 3 / 768.0, (i * 3 + 2) / 768.0, "26", "02", "03"));
+        Assert.Equal(0, grid.MergedCount);
+
+        var sb = new System.Text.StringBuilder();
+        grid.AppendLines(sb);
+        string cells = sb.ToString().Trim()["#00026:".Length..];
+        Assert.Equal(string.Concat(Enumerable.Repeat("020003", 256)), cells);
     }
 
     [Fact]
