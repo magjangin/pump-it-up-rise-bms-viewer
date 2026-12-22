@@ -3,9 +3,29 @@ using PiuRiseBmsViewer.Models;
 
 namespace PiuRiseBmsViewer.Parsers;
 
+/// <summary>
+/// NX20 스텝 파서. 시간 규칙은 게임의 StepLoader.Load·CalcStepTotal(ISIL, 빌드 27467199)에서 확인했다(2026-12-22).
+/// - 노트 시각 = msStart(절대 시각) + 줄 번호 × 60000 / (split × BPM). BeatPerLine은 화면 스크롤 값이라 시간에 쓰지 않는다.
+/// - bmFlags의 bSkip(2) 블록은 시간이 흐르지 않는다(모든 줄이 msStart).
+/// - bNeedCheck(0x40)가 없는 노트는 판정하지 않는 장식, 종류 1은 아이템, 2는 특수 칸이라 노트로 내보내지 않는다.
+/// - division이 여러 개면 기본으로 고르는 첫 번째만 쓴다.
+/// </summary>
 public static class Nx20Parser
 {
     private const int MaxLanes = 64;
+    private const byte SkipFlag = 0x02;
+    private const int NormalType = 3;
+    private const int NeedCheckBit = 0x40;
+
+    private sealed record Block(int Index, double StartMs, double Bpm, double MsPerLine, double PosPerLine, int Rows, bool IsSkip);
+
+    private readonly record struct Cell(int Block, int Row, double Ms);
+
+    private sealed class ActiveHold(Cell start)
+    {
+        public Cell Start { get; } = start;
+        public bool IsJudged { get; set; }
+    }
 
     public static ParsedChart Parse(string songId, string chartName, byte[] data)
     {
@@ -43,11 +63,11 @@ public static class Nx20Parser
             throw new InvalidDataException($"유효하지 않은 블록 수입니다: {nBlocks}");
         rawSb.AppendLine($"Blocks: {nBlocks}");
 
-        var bpmEvents = new List<BpmEvent>();
-        var notes = new List<ParsedNote>();
-        var activeHolds = new Dictionary<int, (double StartSec, double StartBeat)>();
-        double curMeasureBeat = 0.0;
+        var blocks = new List<Block>();
+        var cells = new List<(Cell Start, Cell End, int Lane)>();
+        var activeHolds = new Dictionary<int, ActiveHold>();
         double lastBpm = -1.0;
+        int decorations = 0, items = 0;
 
         for (int bi = 0; bi < nBlocks && ms.Position + 12 <= data.Length; bi++)
         {
@@ -91,27 +111,26 @@ public static class Nx20Parser
 
                 bool hasValidBpm = float.IsFinite(bpm) && bpm > 0;
                 double effBpm = hasValidBpm ? bpm : (lastBpm > 0 ? lastBpm : 120.0);
-                double effBpl = float.IsFinite(beatPerLine) && beatPerLine > 0
-                    ? beatPerLine
-                    : (nBeatSplit > 0 ? 1.0 / nBeatSplit : 0.25);
-                double msPerLine = 60000.0 / effBpm * effBpl;
+                double linesPerBeat = nBeatSplit > 0
+                    ? nBeatSplit
+                    : (float.IsFinite(beatPerLine) && beatPerLine > 0 ? 1.0 / beatPerLine : 4.0);
+                bool isSkip = (bmFlags & SkipFlag) != 0;
+                double msPerLine = isSkip ? 0.0 : 60000.0 / (linesPerBeat * effBpm);
                 if (!double.IsFinite(msPerLine))
                     msPerLine = 0.0;
-
-                if (hasValidBpm && Math.Abs(bpm - lastBpm) > 0.001)
-                {
-                    bpmEvents.Add(new BpmEvent(msStart / 1000.0, curMeasureBeat, bpm));
+                if (hasValidBpm)
                     lastBpm = bpm;
-                }
 
-                rawSb.AppendLine($"Block {bi}.{di}: msStart={msStart:0.#}, BPM={bpm:0.##}, split={nBeatSplit}, bpl={effBpl:0.###}, rows={nRows}");
+                bool isPlayed = di == 0;
+                int blockIndex = blocks.Count;
+                if (isPlayed)
+                    blocks.Add(new Block(blockIndex, msStart, effBpm, msPerLine, 1.0 / (linesPerBeat * 4.0), nRows, isSkip || msPerLine <= 0));
 
-                int rowsRead = 0;
+                rawSb.AppendLine($"Block {bi}.{di}: msStart={msStart:0.#}, BPM={bpm:0.##}, split={nBeatSplit}, bpl={beatPerLine:0.###}, rows={nRows}{(isSkip ? ", skip" : "")}{(isPlayed ? "" : ", 사용 안 함")}");
+
                 for (int r = 0; r < nRows && ms.Position + 4 <= data.Length; r++)
                 {
-                    rowsRead++;
-                    double rowSec = (msStart + r * msPerLine) / 1000.0;
-                    double rowBeat = curMeasureBeat + (r * effBpl) / 4.0;
+                    var cell = new Cell(blockIndex, r, msStart + r * msPerLine);
 
                     uint first = br.ReadUInt32();
                     if ((first & 0xFF) == 0x80)
@@ -126,48 +145,89 @@ public static class Nx20Parser
                         int typ = attr & 0x03;
                         int lng = attr & 0x0C;
 
-                        if (typ == 0) continue;
+                        if (typ == 0 || !isPlayed) continue;
+                        if (typ != NormalType)
+                        {
+                            items++;
+                            continue;
+                        }
 
+                        bool isJudged = (attr & NeedCheckBit) != 0;
                         if (lng == 4) // LongStart
                         {
-                            activeHolds[lane] = (rowSec, rowBeat);
+                            activeHolds[lane] = new ActiveHold(cell) { IsJudged = isJudged };
+                        }
+                        else if (lng == 8) // LongMiddle: 몸통은 판정 여부만 본다
+                        {
+                            if (isJudged && activeHolds.TryGetValue(lane, out var hold))
+                                hold.IsJudged = true;
                         }
                         else if (lng == 12) // LongEnd
                         {
-                            if (activeHolds.Remove(lane, out var start))
-                                notes.Add(new ParsedNote(start.StartSec, rowSec, start.StartBeat, rowBeat, lane));
+                            bool hasStart = activeHolds.Remove(lane, out var hold);
+                            if (isJudged || hold is { IsJudged: true })
+                                cells.Add((hasStart ? hold!.Start : cell, cell, lane));
                             else
-                                notes.Add(new ParsedNote(rowSec, rowSec, rowBeat, rowBeat, lane));
+                                decorations++;
                         }
-                        else if (lng == 8) // LongMiddle
+                        else if (isJudged) // Tap
                         {
-                            // 홀드 몸통은 스킵
+                            cells.Add((cell, cell, lane));
                         }
-                        else // Tap
+                        else
                         {
-                            notes.Add(new ParsedNote(rowSec, rowSec, rowBeat, rowBeat, lane));
+                            decorations++;
                         }
                     }
                 }
-
-                curMeasureBeat += (rowsRead * effBpl) / 4.0;
             }
         }
 
         // 미종료 홀드는 단타로 마무리
-        foreach (var (lane, start) in activeHolds)
-            notes.Add(new ParsedNote(start.StartSec, start.StartSec, start.StartBeat, start.StartBeat, lane));
-
-        notes.Sort((a, b) =>
+        foreach (var (lane, hold) in activeHolds.OrderBy(h => h.Key))
         {
-            int cmp = a.TimeSec.CompareTo(b.TimeSec);
-            return cmp != 0 ? cmp : a.LaneIndex.CompareTo(b.LaneIndex);
-        });
+            if (hold.IsJudged)
+                cells.Add((hold.Start, hold.Start, lane));
+            else
+                decorations++;
+        }
+
+        // 마지막 노트 뒤의 블록(곡이 끝난 뒤에 숨겨 둔 장식 등)은 시간표에 넣지 않는다
+        double lastNoteMs = cells.Count > 0 ? cells.Max(c => Math.Max(c.Start.Ms, c.End.Ms)) : double.PositiveInfinity;
+        var timeline = new StepTimeline();
+        foreach (var b in blocks)
+        {
+            if (!b.IsSkip && b.Rows > 0 && b.StartMs <= lastNoteMs)
+                timeline.Append(b.Index, b.StartMs, b.Bpm, b.MsPerLine, b.PosPerLine, b.Rows);
+        }
+
+        var notes = new List<ParsedNote>(cells.Count);
+        foreach (var (start, end, lane) in cells)
+        {
+            notes.Add(new ParsedNote(
+                start.Ms / 1000.0,
+                Math.Max(start.Ms, end.Ms) / 1000.0,
+                timeline.PositionOf(start.Block, start.Row, start.Ms),
+                timeline.PositionOf(end.Block, end.Row, Math.Max(start.Ms, end.Ms)),
+                lane));
+        }
+
+        var bpmEvents = new List<BpmEvent>();
+        foreach (var k in timeline.Knots)
+        {
+            if (bpmEvents.Count == 0 || Math.Abs(k.Bpm - bpmEvents[^1].Bpm) > 0.0005)
+                bpmEvents.Add(new BpmEvent(k.Ms / 1000.0, k.Pos, k.Bpm));
+        }
+
+        // 같은 시각·같은 레인은 파일에 적힌 순서를 지킨다(List.Sort는 순서를 뒤섞는다)
+        notes = [.. notes.OrderBy(n => n.TimeSec).ThenBy(n => n.LaneIndex)];
 
         if (bpmEvents.Count == 0)
             bpmEvents.Add(new BpmEvent(0, 0, 120.0));
 
         double durationSec = notes.Count > 0 ? notes.Max(n => Math.Max(n.TimeSec, n.EndTimeSec)) : 0.0;
+        if (decorations > 0 || items > 0)
+            rawSb.AppendLine($"내보내지 않음: 판정 없는 장식 {decorations}개, 아이템·특수 칸 {items}개");
         rawSb.AppendLine($"Total Notes: {notes.Count} (Tap={notes.Count(n => !n.IsHold)}, Hold={notes.Count(n => n.IsHold)}), Duration={durationSec:0.0}s");
 
         return new ParsedChart(

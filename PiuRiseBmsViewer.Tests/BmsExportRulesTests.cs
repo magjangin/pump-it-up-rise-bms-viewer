@@ -14,8 +14,8 @@ public sealed class BmsExportRulesTests
         // 첫 블록이 오디오 750ms에서 시작, 150 BPM, 한 줄 = 1박
         byte[] nx20 = BuildNx20(msStart: 750f, bpm: 150f, beatPerLine: 1f, rows:
         [
-            [0x01, 0, 0, 0, 0],
-            [0, 0, 0x01, 0, 0],
+            [0x43, 0, 0, 0, 0],
+            [0, 0, 0x43, 0, 0],
         ]);
         var chart = Nx20Parser.Parse("1001", "S10", nx20);
         var result = BmsExporter.Export(chart);
@@ -28,7 +28,7 @@ public sealed class BmsExportRulesTests
     [Fact]
     public void Export_OmitsOffsetWhenChartStartsAtZero()
     {
-        byte[] nx20 = BuildNx20(msStart: 0f, bpm: 150f, beatPerLine: 1f, rows: [[0x01, 0, 0, 0, 0]]);
+        byte[] nx20 = BuildNx20(msStart: 0f, bpm: 150f, beatPerLine: 1f, rows: [[0x43, 0, 0, 0, 0]]);
         Assert.DoesNotContain("#BMSEDITER_OFFSET", BmsExporter.ToBms(Nx20Parser.Parse("1001", "S10", nx20)));
     }
 

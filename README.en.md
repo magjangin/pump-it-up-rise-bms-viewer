@@ -21,7 +21,8 @@ A standalone BMS viewer & exporter for **PUMP IT UP RISE**.
 
 ## Known Limitations
 - In chained holds (end and next start at the same instant) the next start is written 1/768 measure late.
-- Stops/warps between blocks (`msStart` discontinuities) are not expressed in BMS, so notes after such a point may drift from the audio.
+- Rests and overlaps between blocks are written as empty beats and BPM changes, so notes keep their in-game time. Notes sit on 1/768-measure slots, so in very slow sections they can be off by one slot.
+- Decoration notes that the game does not judge, and item/special cells, are not written to the BMS. The raw preview ends with how many were left out.
 - Treating `msStart` as relative to the start of the audio is not yet verified against the real game audio.
 
 ## Build & Run

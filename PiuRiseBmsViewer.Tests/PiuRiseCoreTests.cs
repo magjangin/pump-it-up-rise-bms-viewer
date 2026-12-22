@@ -127,7 +127,7 @@ public sealed class PiuRiseCoreTests
         bw.Write(200); bw.Write(3);
         bw.Write(999); bw.Write(1);
         bw.Write(1);     // actual nRows
-        bw.Write(0x01u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
+        bw.Write(0x43u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
 
         // Block 1: confirms stream stayed aligned after divMeta
         bw.Write(new byte[4]);
@@ -144,7 +144,7 @@ public sealed class PiuRiseCoreTests
         bw.Write((byte)0);
         bw.Write(0);     // nDivMeta
         bw.Write(1);     // nRows
-        bw.Write(0u); bw.Write(0u); bw.Write(0x01u); bw.Write(0u); bw.Write(0u);
+        bw.Write(0u); bw.Write(0u); bw.Write(0x43u); bw.Write(0u); bw.Write(0u);
         bw.Flush();
 
         var chart = Nx20Parser.Parse("1001", "S10", ms.ToArray());
@@ -214,7 +214,7 @@ public sealed class PiuRiseCoreTests
             bw.Write((byte)0);
             bw.Write(0);
             bw.Write(1);
-            bw.Write(0x01u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
+            bw.Write(0x43u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
             bw.Flush();
             return ms.ToArray();
         }
@@ -254,7 +254,7 @@ public sealed class PiuRiseCoreTests
         bw.Write((byte)0);
         bw.Write(0);
         bw.Write(1);
-        bw.Write(0x01u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
+        bw.Write(0x43u); bw.Write(0u); bw.Write(0u); bw.Write(0u); bw.Write(0u);
         bw.Flush();
 
         var chart = Nx20Parser.Parse("1001", "S10", ms.ToArray());
