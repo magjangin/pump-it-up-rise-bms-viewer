@@ -1,3 +1,5 @@
+using Hwa.Jackets;
+
 namespace PiuRiseBmsViewer.Models;
 
 public sealed record SongEntry(
@@ -7,7 +9,21 @@ public sealed record SongEntry(
     IReadOnlyList<ChartSlot> Charts,
     string? CoverBundlePath = null,
     string? AudioFilePath = null
-);
+)
+{
+    /// <summary>게임의 곡 표에 있는 제목(한국어)과 영문 제목·아티스트. 표를 읽지 못하면 null이다. BMS에는 쓰지 않는다.</summary>
+    public string? GameTitle { get; init; }
+    public string? EnglishTitle { get; init; }
+    public string? Artist { get; init; }
+
+    /// <summary>곡 목록에 보일 자켓. 상세 화면의 커버와 같은 그림이다.</summary>
+    public JacketRef? Jacket => CoverBundlePath != null ? new JacketRef(CoverBundlePath, string.Empty) : null;
+
+    public string ListTitle =>
+        string.IsNullOrWhiteSpace(GameTitle) ? Title
+        : string.IsNullOrWhiteSpace(EnglishTitle) || EnglishTitle == GameTitle ? GameTitle
+        : $"{GameTitle} ({EnglishTitle})";
+}
 
 public sealed record ChartSlot(
     string Name,

@@ -33,6 +33,7 @@ public static class PiuRiseScanner
                 .Where(n => n != null && !n.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))!,
             StringComparer.OrdinalIgnoreCase);
 
+        var titles = PiuRiseTitles.Load(aaDir);
         var songs = new List<SongEntry>();
         foreach (var dir in Directory.GetDirectories(aaDir, "preview_assets_*"))
         {
@@ -68,7 +69,13 @@ public static class PiuRiseScanner
             string? coverBundle = Directory.EnumerateFiles(dir, "preview_*.bundle")
                 .FirstOrDefault(f => !Path.GetFileName(f).StartsWith("previewvideo_", StringComparison.OrdinalIgnoreCase));
 
-            songs.Add(new SongEntry(songId, $"Song {songId}", dataAssetsDir, charts, coverBundle, audioPath));
+            var title = titles.GetValueOrDefault(songId);
+            songs.Add(new SongEntry(songId, $"Song {songId}", dataAssetsDir, charts, coverBundle, audioPath)
+            {
+                GameTitle = title?.Korean,
+                EnglishTitle = title?.English,
+                Artist = title?.Artist,
+            });
         }
 
         songs.Sort((a, b) =>

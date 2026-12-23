@@ -28,9 +28,10 @@ public static class PiuRiseCrypto
         return Convert.ToHexString(hash);
     }
 
-    public static byte[] DecryptFile(string path)
+    public static byte[] DecryptFile(string path) => Decrypt(File.ReadAllBytes(path));
+
+    public static byte[] Decrypt(byte[] encrypted)
     {
-        byte[] encrypted = File.ReadAllBytes(path);
         using var aes = Aes.Create();
         aes.KeySize = 256;
         aes.BlockSize = 128;

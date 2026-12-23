@@ -5,6 +5,7 @@
 **PUMP IT UP RISE** 전용 독립 BMS 뷰어 & 추출기입니다.
 
 ## 주요 기능
+- 곡 목록: 게임 화면처럼 맨 왼쪽에 자켓이 보이고 곡 제목·아티스트·난이도로 보여 주며, 제목·아티스트·ID로 검색됩니다.
 - `DataAssets\`의 암호화된 공식 **NX20** 스텝 및 **MP3** 오디오를 복호화·파싱 (구버전 450곡 / 최신 Steam 598곡 확인)
 - `preview_assets_<ID>\preview_*.bundle`에서 커버 이미지(`Texture2D`) 디코딩
 - `#BMSEDITER_PROFILE pump_it_up_rise` (`16, 11, 12, 13, 14` 5키 및 `26~24` 10키) 규격 `.bms` 변환

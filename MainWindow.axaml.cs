@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Hwa.Jackets;
 using PiuRiseBmsViewer.Models;
 using PiuRiseBmsViewer.Services;
 
@@ -34,6 +35,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        var jackets = new JacketLoader("pump-it-up-rise"); // 곡 목록의 자켓을 읽는다.
+        Closed += (_, _) => jackets.Dispose();
         InitGuide();
         PathBox.Text = PiuRiseScanner.GetDefaultGamePath();
         _ = ScanAsync();
@@ -94,9 +97,19 @@ public partial class MainWindow : Window
         string q = (SearchBox.Text ?? string.Empty).Trim();
         _filteredSongs = string.IsNullOrEmpty(q)
             ? _allSongs
-            : _allSongs.Where(s => s.Id.Contains(q, StringComparison.OrdinalIgnoreCase)).ToList();
-        SongList.ItemsSource = _filteredSongs.Select(s => $"{s.Id} ({s.Charts.Count}개 차트)").ToList();
+            : _allSongs.Where(s =>
+                s.Id.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                s.ListTitle.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                s.Artist?.Contains(q, StringComparison.OrdinalIgnoreCase) == true).ToList();
+        SongList.ItemsSource = _filteredSongs.Select(s =>
+            new SongRow(s.ListTitle, s.Artist, $"{DescribeLevels(s.Charts)}  ·  {s.Id}", s.Jacket)).ToList();
     }
+
+    /// <summary>"S 3-18  D 7-20"처럼 모드마다 가장 낮은 난이도와 가장 높은 난이도</summary>
+    private static string DescribeLevels(IEnumerable<ChartSlot> charts) => string.Join("  ", charts
+        .GroupBy(c => c.Mode)
+        .Select(g => (Mode: g.Key switch { "Single" => "S", "HalfDouble" => "HD", _ => "D" }, Min: g.Min(c => c.Level), Max: g.Max(c => c.Level)))
+        .Select(x => x.Min == x.Max ? $"{x.Mode} {x.Min}" : $"{x.Mode} {x.Min}-{x.Max}"));
 
     private async void OnSongSelected(object? sender, SelectionChangedEventArgs e)
     {
@@ -114,7 +127,7 @@ public partial class MainWindow : Window
         UpdateExportButtons();
         CoverImage.Source = null;
         ReplaceCoverBitmap(null);
-        SongTitleText.Text = song.Title;
+        SongTitleText.Text = string.IsNullOrWhiteSpace(song.Artist) ? song.ListTitle : $"{song.ListTitle} - {song.Artist}";
         ChartCombo.ItemsSource = null;
         ClearChartPreview();
         NoCoverText.IsVisible = true;

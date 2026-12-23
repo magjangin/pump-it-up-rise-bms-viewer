@@ -16,11 +16,11 @@
       <TextBlock x:Name="StatusText" Grid.Column="2" VerticalAlignment="Center" Margin="6,0,0,0" Foreground="#8A94A8" Text="준비됨" />
     </Grid>
 
-    <Grid Grid.Row="1" ColumnDefinitions="340,*" ColumnSpacing="12">
+    <Grid Grid.Row="1" ColumnDefinitions="400,*" ColumnSpacing="12">
       <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="8">
-        <TextBox x:Name="SearchBox" Grid.Row="0" PlaceholderText="곡 ID 검색..." TextChanged="OnSearchChanged" />
+        <TextBox x:Name="SearchBox" Grid.Row="0" PlaceholderText="제목·아티스트·곡 번호 검색" TextChanged="OnSearchChanged" />
         <Panel Grid.Row="1">
-          <ListBox x:Name="SongList" SelectionChanged="OnSongSelected"
+          <ListBox x:Name="SongList" Classes="songs rows wide" SelectionChanged="OnSongSelected"
                    Background="#15171F" BorderBrush="#2A2F3D" BorderThickness="1" CornerRadius="4" />
           <StackPanel x:Name="ListGuide" Classes="empty">
             <TextBlock x:Name="ListGuideTitle" Classes="section" />
