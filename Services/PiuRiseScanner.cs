@@ -66,8 +66,12 @@ public static class PiuRiseScanner
                 ? Path.Combine(dataAssetsDir, audioHash)
                 : null;
 
-            string? coverBundle = Directory.EnumerateFiles(dir, "preview_*.bundle")
-                .FirstOrDefault(f => !Path.GetFileName(f).StartsWith("previewvideo_", StringComparison.OrdinalIgnoreCase));
+            // 21곡은 preview_*.bundle이 1KB짜리 빈 번들이고 그림이 preview1_*.bundle에 들어 있어, 큰 쪽을 쓴다.
+            string? coverBundle = new DirectoryInfo(dir).EnumerateFiles("preview*.bundle")
+                .Where(f => !f.Name.StartsWith("previewvideo_", StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(f => f.Length)
+                .ThenBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault()?.FullName;
 
             var title = titles.GetValueOrDefault(songId);
             songs.Add(new SongEntry(songId, $"Song {songId}", dataAssetsDir, charts, coverBundle, audioPath)
@@ -78,14 +82,11 @@ public static class PiuRiseScanner
             });
         }
 
-        songs.Sort((a, b) =>
-        {
-            bool aNum = int.TryParse(a.Id, out int ai);
-            bool bNum = int.TryParse(b.Id, out int bi);
-            if (aNum && bNum) return ai.CompareTo(bi);
-            return string.Compare(a.Id, b.Id, StringComparison.OrdinalIgnoreCase);
-        });
-        return songs;
+        // 숫자 ID부터 차례대로, "13a3"처럼 글자가 섞인 ID는 그 뒤에 둔다.
+        return songs
+            .OrderBy(s => int.TryParse(s.Id, out int number) ? number : int.MaxValue)
+            .ThenBy(s => s.Id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public static ParsedChart LoadChart(SongEntry song, ChartSlot slot)

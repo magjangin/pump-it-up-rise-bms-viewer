@@ -5,7 +5,7 @@
 - **대상 경로:** `H:\pump it up hwa`(450곡) 우선, 없으면 `H:\steam\steamapps\common\PUMP IT UP RISE`(598곡, Steam Build `27467199`, LastUpdated `2026-12-18`, `AutoUpdateBehavior=0` 미고정) 스캔.
 - **복호화 & 파싱:** `DataAssets\<SHA256(prefix + key)>` 파일을 `SecurityPlayerPrefs`(AES-256-CBC / PBKDF2-SHA1 1000회)로 복호화해 **NX20** 바이너리 스텝(v0/v2, division 메타데이터 쌍, RLE 빈 줄 `0x80` 포함)과 **MP3** 오디오를 추출한다. 커버는 `aa\StandaloneWindows64\preview_assets_<ID>\preview_*.bundle`에서 디코딩한다.
 - **BMS 규격:** `#BMSEDITER_PROFILE pump_it_up_rise` (`16, 11, 12, 13, 14` 1P 5키, Double/HalfDouble은 `26, 21, 22, 23, 24` 2P 추가, `#WAV01` tap / `#WAV02` hold_start / `#WAV03` hold_end).
-- **테스트:** `PiuRiseBmsViewer.Tests` (xUnit, 현재 48개 테스트).
+- **테스트:** `PiuRiseBmsViewer.Tests` (xUnit, 현재 49개 테스트).
 
 ```powershell
 dotnet build "H:\source\repos\pump-it-up-rise-bms-viewer\PiuRiseBmsViewer.csproj" -c Release
@@ -45,7 +45,7 @@ dotnet "H:\source\repos\pump-it-up-rise-bms-viewer\bin\Release\net10.0\PiuRiseBm
 ## 곡 목록과 자켓 (2026-12-23)
 
 - 왼쪽 목록은 리듬게임 곡 목록처럼 **맨 왼쪽에 자켓**이 온다. 자켓을 빼거나 글자만 있는 목록으로 되돌리지 말 것(사용자 요청).
-- 자켓 출처: `preview_*.bundle`의 첫 텍스처(상세 화면의 커버와 같음, 16:9라 목록 칸도 `wide`). 450곡 중 21곡은 번들이 비어 있어(약 1KB) 게임 안에도 그림이 없다.
+- 자켓 출처: `preview_*.bundle`의 첫 텍스처(상세 화면의 커버와 같음, 16:9라 목록 칸도 `wide`). 450곡 중 21곡은 `preview_*.bundle`이 1KB짜리 빈 번들이고 그림이 `preview1_*.bundle`에 있으므로, `previewvideo_*`를 뺀 `preview*.bundle` 중 큰 파일을 연다. 목록은 숫자 ID 순서이고 `13a3`처럼 글자가 섞인 ID는 그 뒤에 온다.
 - 제목 출처: `defaultlocalgroup_assets_db_*.bundle`의 TextAsset `db`. 채보와 같은 방식(`PiuRiseCrypto.Decrypt`)으로 풀면 .NET BinaryFormatter 자료다. 형식을 만들어 내지 않고 값만 읽는 `NrbfReader`를 쓴다(BinaryFormatter 자체는 쓰지 말 것). 옆의 `acdb`는 오락실판 표라 RISE 곡이 빠져 있다.
 - 화면에 보이는 제목·아티스트는 목록과 상세 제목에만 쓴다. BMS의 `#TITLE`과 추출 폴더 이름은 전과 같다.
 - `Jackets/`와 `Styles/SongList.axaml`은 BMS 뷰어 8곳이 함께 쓰는 같은 파일이다. **한 곳만 고치지 말 것.** 게임마다 다른 것은 자켓 위치(`JacketRef`)와 제목을 정하는 부분뿐이다.
