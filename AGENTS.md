@@ -5,7 +5,7 @@
 - **대상 경로:** `H:\pump it up hwa`(450곡) 우선, 없으면 `H:\steam\steamapps\common\PUMP IT UP RISE`(598곡, Steam Build `27467199`, LastUpdated `2026-12-18`, `AutoUpdateBehavior=0` 미고정) 스캔.
 - **복호화 & 파싱:** `DataAssets\<SHA256(prefix + key)>` 파일을 `SecurityPlayerPrefs`(AES-256-CBC / PBKDF2-SHA1 1000회)로 복호화해 **NX20** 바이너리 스텝(v0/v2, division 메타데이터 쌍, RLE 빈 줄 `0x80` 포함)과 **MP3** 오디오를 추출한다. 커버는 `aa\StandaloneWindows64\preview_assets_<ID>\preview_*.bundle`에서 디코딩한다.
 - **BMS 규격:** `#BMSEDITER_PROFILE pump_it_up_rise` (`16, 11, 12, 13, 14` 1P 5키, Double/HalfDouble은 `26, 21, 22, 23, 24` 2P 추가, `#WAV01` tap / `#WAV02` hold_start / `#WAV03` hold_end).
-- **테스트:** `PiuRiseBmsViewer.Tests` (xUnit, 현재 49개 테스트).
+- **테스트:** `PiuRiseBmsViewer.Tests` (xUnit, 현재 54개 테스트).
 
 ```powershell
 dotnet build "H:\source\repos\pump-it-up-rise-bms-viewer\PiuRiseBmsViewer.csproj" -c Release
@@ -16,9 +16,9 @@ dotnet "H:\source\repos\pump-it-up-rise-bms-viewer\bin\Release\net10.0\PiuRiseBm
 
 ## 노트 위치와 동시 노트 (2026-12-22)
 
-- 768분할에서 정확히 떨어지는 위치(1/128·1/256마디)는 192분할로 반올림하지 않는다. 예전에는 118개 채보의 노트가 최대 1/384마디 어긋났고, 1/256마디 간격의 짧은 홀드 연타(`1028` HalfDouble 19)는 넷 중 하나가 사라졌다.
+- 768분할에서 정확히 떨어지는 위치(1/128·1/256마디)도 그대로 놓인다(아래 "노트를 놓는 격자"). 예전에는 118개 채보의 노트가 최대 1/384마디 어긋났고, 1/256마디 간격의 짧은 홀드 연타(`1028` HalfDouble 19)는 넷 중 하나가 사라졌다.
 - 같은 채널·같은 순간의 노트는 하나로 합치지 않고 1/768마디 옆 빈 칸에 둔다(홀드 끝은 앞, 나머지는 뒤부터). 양옆까지 차 있을 때만 합치고 경고한다.
-- **전곡 비교(2026-12-22):** 3217개 채보의 노트 수가 Rust판과 모두 같다. 남은 차이 16개는 1/384마디 이내의 위치다.
+- **전곡 비교(2026-12-22):** 3217개 채보의 노트 수가 Rust판과 모두 같다. 남은 차이 16개는 1/384마디 이내의 위치였다(2026-12-23 768분할로 바꿔 해소).
 
 ## NX20 시간 규칙과 노트 종류 (2026-12-22 확인)
 
@@ -32,6 +32,14 @@ dotnet "H:\source\repos\pump-it-up-rise-bms-viewer\bin\Release\net10.0\PiuRiseBm
 - 마지막 노트 뒤 블록은 버린다. 곡이 끝나고 수천 초 뒤에 장식만 넣어 둔 채보가 있어 마디 번호가 999를 넘는다.
 - **고치기 전에 뽑은 BMS는 다시 뽑아야 한다.** 게임 시각과 4ms 넘게 어긋난 채보가 772개에서 12개로(450곡판), Steam 598곡판 3,533개에서는 16개로 줄었다(Rust판 싱크 경고 860건 → 0건). 남은 것은 아주 느린 구간의 격자 반올림(한 칸)이다.
 - Rust판 `src-tauri/src/step_timeline.rs`와 같은 계산이다. 한쪽을 고치면 다른 쪽도 고치고 `Nx20TimingTests.cs`와 Rust의 `timing_*` 시험을 함께 맞춘다. 전 채보를 뽑아 비교하면 23개만 다르고, 모두 칸 반올림 방식 차이다(10119번 한 곳 18ms, 나머지 3.3ms 이내).
+
+## 노트를 놓는 격자 (2026-12-23)
+
+- 노트와 BPM 변경은 한 마디 **768분할**에 반올림해 놓고, 줄 길이는 최대공약수로 줄인다(`Services/BmsEventGrid.cs`의 `BasePos`). Rust판 `fine_tick`와 같은 규칙이며, 두 판을 함께 고친다.
+- 예전에는 192분할에 먼저 반올림하고 칸이 겹칠 때만 768분할을 썼다. 그래서 5·7연음처럼 격자 밖에 놓인 노트가 최대 1/384마디(BPM 120에서 5.2ms) 어긋났다. **192분할로 되돌리지 말 것.**
+- 전체 3,217개 채보 중 8분의 1(노트 241,528개)을 다시 읽은 비교: 3ms 넘게 어긋난 노트 0개(최대 1.25ms, 예전 최대 4.15ms). 모드(`PIURiseCustom`)는 v0.4.6부터 격자 밖 변속 뒤의 밀림도 메우므로 **변속이 많은 곡은 v0.4.6 이상에서 플레이할 것.**
+- 두 판 비교(2026-12-23): 3,217개 채보의 이벤트가 두 판에서 모두 같다(예전 차이 16개 해소).
+- 테스트: `BmsEventGridPlacementTests` 포함 xUnit 54개 통과.
 
 ## 화면 모양 (2026-12-23)
 
