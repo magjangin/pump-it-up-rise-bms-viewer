@@ -1,6 +1,6 @@
 # pump-it-up-rise-bms-viewer (`AGENTS.md`)
 
-**PUMP IT UP RISE (Steam App ID `2756930`)** 전용 독립 BMS 뷰어 & 추출기(`.NET 10.0` + `Avalonia 12.2.1` + `AssetsTools.NET 3.0.2`).
+**PUMP IT UP RISE (Steam App ID `2756930`)** 전용 독립 BMS 뷰어 & 추출기(`.NET 10.0` + `Avalonia 12.2.2` + `AssetsTools.NET 3.0.2`).
 
 - **대상 경로:** `H:\pump it up hwa`(450곡) 우선, 없으면 `H:\steam\steamapps\common\PUMP IT UP RISE`(598곡, Steam Build `27467199`, LastUpdated `2026-12-18`, `AutoUpdateBehavior=0` 미고정) 스캔.
 - **복호화 & 파싱:** `DataAssets\<SHA256(prefix + key)>` 파일을 `SecurityPlayerPrefs`(AES-256-CBC / PBKDF2-SHA1 1000회)로 복호화해 **NX20** 바이너리 스텝(v0/v2, division 메타데이터 쌍, RLE 빈 줄 `0x80` 포함)과 **MP3** 오디오를 추출한다. 커버는 `aa\StandaloneWindows64\preview_assets_<ID>\preview_*.bundle`에서 디코딩한다.
@@ -32,3 +32,12 @@ dotnet "H:\source\repos\pump-it-up-rise-bms-viewer\bin\Release\net10.0\PiuRiseBm
 - 마지막 노트 뒤 블록은 버린다. 곡이 끝나고 수천 초 뒤에 장식만 넣어 둔 채보가 있어 마디 번호가 999를 넘는다.
 - **고치기 전에 뽑은 BMS는 다시 뽑아야 한다.** 게임 시각과 4ms 넘게 어긋난 채보가 772개에서 12개로(450곡판), Steam 598곡판 3,533개에서는 16개로 줄었다(Rust판 싱크 경고 860건 → 0건). 남은 것은 아주 느린 구간의 격자 반올림(한 칸)이다.
 - Rust판 `src-tauri/src/step_timeline.rs`와 같은 계산이다. 한쪽을 고치면 다른 쪽도 고치고 `Nx20TimingTests.cs`와 Rust의 `timing_*` 시험을 함께 맞춘다. 전 채보를 뽑아 비교하면 23개만 다르고, 모두 칸 반올림 방식 차이다(10119번 한 곳 18ms, 나머지 3.3ms 이내).
+
+## 화면 모양 (2026-12-23)
+
+- 시작 화면에 목록 안내(찾는 중·검색 결과 없음·곡 없음)와 미리보기 안내가 나온다. 안내·끌어다 놓기·단축키는 모두 `MainWindow.Guide.cs`에 있고, 곡을 읽고 내보내는 흐름(`MainWindow.axaml.cs`)은 건드리지 않는다. 뷰어 7곳이 같은 파일을 쓴다(이름공간과 목록 이름만 다름).
+- 단축키: Ctrl+F 검색, Ctrl+E 폴더째 추출, Ctrl+S `.bms` 내보내기, F5 다시 스캔, 경로 칸에서 Enter.
+- 스캔 중인지는 상태 문구가 `중...`으로 끝나는지로 판단한다. 문구를 바꿀 때 이 끝말을 지킨다.
+- `Styles/Hwa.axaml`은 도구 31곳이 함께 쓰는 공통 모양이다(버튼·탭 크기, 카드, 순서 번호, 빈 목록 안내). **이 저장소에서만 고치지 말 것.** 이 도구에만 필요한 모양은 `App.axaml`이나 화면 파일에 둔다. 강조색과 바탕색은 `App.axaml`의 `FluentTheme.Palettes`에 있다.
+- 빈 목록에는 다음에 할 일을 적는다(`StackPanel Classes="empty"`). 목록 항목 수 바인딩은 `IsVisible="{Binding !#목록이름.ItemCount}"`.
+- 화면 확인은 Avalonia.Headless로 실제 앱을 창 없이 띄워 그림으로 뽑아서 했다(어두운 테마). 마우스로 직접 눌러 보는 실기는 하지 않았다.

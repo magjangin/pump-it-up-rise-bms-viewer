@@ -12,6 +12,10 @@ A standalone BMS viewer & exporter for **PUMP IT UP RISE**.
 - Converts to `.bms` in the `#BMSEDITER_PROFILE pump_it_up_rise` format (`16, 11, 12, 13, 14` for 5 keys and `26~24` for 10 keys)
 - Whole-folder export: `.bms` for every difficulty + `music.mp3` + `cover.png`
 
+## Tips
+- Pick the game folder with **폴더 찾기…** (Browse) or drop it onto the window.
+- Shortcuts: `Ctrl+F` search, `Ctrl+E` extract to a folder, `Ctrl+S` export `.bms`, `F5` rescan
+
 ## BMS Output Rules
 - Channels and keysound codes follow the `#BMSEDITER_PROFILE` format above.
 - Audio offset: measure 0 is the `msStart` of the first BPM block, treated as audio time, so `-msStart` is written. `#BMSEDITER_OFFSET <ms>` is written right below `#BMSEDITER_PROFILE` in `0.####` format and omitted when 0 (editor rule: chart time = audio time + ms/1000, limited to ±60000 ms).

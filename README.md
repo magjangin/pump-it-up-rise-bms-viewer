@@ -10,6 +10,10 @@
 - `#BMSEDITER_PROFILE pump_it_up_rise` (`16, 11, 12, 13, 14` 5키 및 `26~24` 10키) 규격 `.bms` 변환
 - 폴더째 추출: 전 난이도 `.bms` + `music.mp3` + `cover.png`
 
+## 사용 팁
+- 게임 폴더는 **폴더 찾기…**로 고르거나 창에 끌어다 놓으면 됩니다.
+- 단축키: `Ctrl+F` 검색, `Ctrl+E` 폴더째 추출, `Ctrl+S` `.bms` 내보내기, `F5` 다시 스캔
+
 ## BMS 출력 규칙
 - 채널·키음 코드는 위 `#BMSEDITER_PROFILE` 규격을 따릅니다.
 - 오디오 오프셋: 0마디는 첫 BPM 블록의 `msStart`이며, 그 값을 음원 기준 시각으로 보고 `-msStart`를 기록합니다. `#BMSEDITER_OFFSET <ms>`는 `#BMSEDITER_PROFILE` 바로 아래에 `0.####` 형식으로 쓰며, 0이면 생략합니다 (에디터 규칙: 차트 시각 = 오디오 시각 + ms/1000, ±60000ms 제한).

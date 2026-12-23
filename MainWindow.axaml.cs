@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitGuide();
         PathBox.Text = PiuRiseScanner.GetDefaultGamePath();
         _ = ScanAsync();
     }
