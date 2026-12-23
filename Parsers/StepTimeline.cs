@@ -122,7 +122,7 @@ internal sealed class StepTimeline
 
         // BMS 출력 자릿수(0.###)로 반올림한 BPM으로 시계를 맞춘다
         double fitted = Math.Round(measureMs / (toMs - fromMs), 3, MidpointRounding.AwayFromZero);
-        if (fitted <= 0)
+        if (!double.IsFinite(fitted) || fitted <= 0)
             return clock;
         SetBpm(fromMs, fromPos, fitted);
         return fromMs + measureMs / fitted;

@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Diagnostics;
+using System.Globalization;
 using AssetsTools.NET;
 using AssetsTools.NET.Extra;
 using AssetsTools.NET.Texture;
@@ -9,6 +11,7 @@ namespace PiuRiseBmsViewer.Services;
 
 public static class PiuRiseScanner
 {
+    public const long MaxResourceBytes = 512L * 1024 * 1024;
     private static readonly string[] Modes = ["Single", "HalfDouble", "Double"];
     public static string GetDefaultGamePath() =>
         Directory.Exists(@"H:\pump it up hwa")
@@ -84,7 +87,7 @@ public static class PiuRiseScanner
 
         // 숫자 ID부터 차례대로, "13a3"처럼 글자가 섞인 ID는 그 뒤에 둔다.
         return songs
-            .OrderBy(s => int.TryParse(s.Id, out int number) ? number : int.MaxValue)
+            .OrderBy(s => int.TryParse(s.Id, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) ? number : int.MaxValue)
             .ThenBy(s => s.Id, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
@@ -103,7 +106,8 @@ public static class PiuRiseScanner
         var am = new AssetsManager();
         try
         {
-            var bun = am.LoadBundleFile(song.CoverBundlePath, unpackIfPacked: true);
+            using var fs = File.OpenRead(song.CoverBundlePath);
+            var bun = am.LoadBundleFile(fs, song.CoverBundlePath, unpackIfPacked: true);
             if (bun == null) return null;
             var afile = am.LoadAssetsFileFromBundle(bun, 0, loadDeps: false);
             if (afile == null) return null;
@@ -114,27 +118,42 @@ public static class PiuRiseScanner
             if (bf == null) return null;
 
             var tex = TextureFile.ReadTextureFile(bf);
+            int w = tex.m_Width;
+            int h = tex.m_Height;
+            if (w <= 0 || h <= 0 || w > 16384 || h > 16384)
+                return null;
+            long strideL = (long)w * 4;
+            if (strideL <= 0 || strideL > int.MaxValue || strideL > MaxResourceBytes || h > MaxResourceBytes / strideL)
+                return null;
+            if (tex.m_StreamData.offset > long.MaxValue || tex.m_StreamData.size > MaxResourceBytes)
+                return null;
+
             byte[] rawTex = tex.FillPictureData(afile);
-            if (rawTex == null || rawTex.Length == 0 || tex.m_Width <= 0 || tex.m_Height <= 0)
+            if (rawTex == null || rawTex.Length == 0)
                 return null;
 
             byte[] bgra = tex.DecodeTextureRaw(rawTex, useBgra: true);
-            if (bgra == null || bgra.Length == 0) return null;
-
-            int w = tex.m_Width;
-            int h = tex.m_Height;
-            long strideL = (long)w * 4;
-            if (strideL <= 0 || strideL > int.MaxValue || (long)h * strideL > bgra.Length)
+            if (bgra == null || bgra.Length == 0 || (long)h * strideL > bgra.Length)
                 return null;
+
             int stride = (int)strideL;
-            byte[] flipped = new byte[h * stride];
-            for (int y = 0; y < h; y++)
+            byte[] rowBuf = ArrayPool<byte>.Shared.Rent(stride);
+            try
             {
-                int srcOffset = (h - 1 - y) * stride;
-                int dstOffset = y * stride;
-                Buffer.BlockCopy(bgra, srcOffset, flipped, dstOffset, stride);
+                for (int y = 0; y < h / 2; y++)
+                {
+                    int topOffset = y * stride;
+                    int bottomOffset = (h - 1 - y) * stride;
+                    Buffer.BlockCopy(bgra, topOffset, rowBuf, 0, stride);
+                    Buffer.BlockCopy(bgra, bottomOffset, bgra, topOffset, stride);
+                    Buffer.BlockCopy(rowBuf, 0, bgra, bottomOffset, stride);
+                }
             }
-            return (w, h, flipped);
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rowBuf);
+            }
+            return (w, h, bgra);
         }
         catch (Exception ex)
         {
@@ -154,6 +173,9 @@ public static class PiuRiseScanner
 
         try
         {
+            long audioLen = new FileInfo(song.AudioFilePath).Length;
+            if (audioLen <= 0 || audioLen > MaxResourceBytes)
+                return null;
             byte[] dec = PiuRiseCrypto.DecryptFile(song.AudioFilePath);
             string ext = "mp3";
             if (dec.Length >= 4)
