@@ -143,8 +143,32 @@ public partial class MainWindow : Window
                     new Vector(96, 96),
                     PixelFormat.Bgra8888,
                     AlphaFormat.Unpremul);
-                using (var fb = wb.Lock())
-                    Marshal.Copy(c.Bgra, 0, fb.Address, Math.Min(c.Bgra.Length, fb.RowBytes * c.Height));
+                try
+                {
+                    using (var fb = wb.Lock())
+                    {
+                        int srcStride = c.Width * 4;
+                        if (fb.RowBytes == srcStride)
+                        {
+                            Marshal.Copy(c.Bgra, 0, fb.Address, Math.Min(c.Bgra.Length, fb.RowBytes * c.Height));
+                        }
+                        else
+                        {
+                            int copyBytes = Math.Min(srcStride, fb.RowBytes);
+                            for (int y = 0; y < c.Height; y++)
+                            {
+                                int srcOffset = y * srcStride;
+                                if (srcOffset + copyBytes > c.Bgra.Length) break;
+                                Marshal.Copy(c.Bgra, srcOffset, fb.Address + y * fb.RowBytes, copyBytes);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    wb.Dispose();
+                    throw;
+                }
                 ReplaceCoverBitmap(wb);
                 CoverImage.Source = wb;
                 NoCoverText.IsVisible = false;

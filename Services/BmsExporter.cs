@@ -54,7 +54,7 @@ public static class BmsExporter
                     droppedBpmChanges++;
                     continue;
                 }
-                bpmIds[key] = (bpmIds.Count + 1).ToString("X2");
+                bpmIds[key] = (bpmIds.Count + 1).ToString("X2", CultureInfo.InvariantCulture);
             }
             // 같은 위치의 BPM 변경이 여러 개면 마지막 값만 유효
             if (emittedBpmChanges.Count > 0 && Math.Abs(emittedBpmChanges[^1].Beat - ev.MeasureBeat) < 1e-9)
@@ -84,7 +84,7 @@ public static class BmsExporter
         {
             if (Math.Abs(off) > EditorOffsetLimitMs)
             {
-                warnings.Add($"오디오 오프셋 {off:0.#}ms가 에디터 한계(±60000ms)를 넘어 잘렸습니다");
+                warnings.Add($"오디오 오프셋 {off.ToString("0.#", CultureInfo.InvariantCulture)}ms가 에디터 한계(±60000ms)를 넘어 잘렸습니다");
                 off = Math.Clamp(off, -EditorOffsetLimitMs, EditorOffsetLimitMs);
             }
             string offText = off.ToString("0.####", CultureInfo.InvariantCulture);

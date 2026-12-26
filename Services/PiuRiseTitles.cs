@@ -34,7 +34,8 @@ public static class PiuRiseTitles
     public static IReadOnlyDictionary<string, SongTitle> Parse(byte[] data)
     {
         var titles = new Dictionary<string, SongTitle>(StringComparer.Ordinal);
-        foreach (var song in new NrbfReader(data).ReadObjects("Data.Song"))
+        using var reader = new NrbfReader(data);
+        foreach (var song in reader.ReadObjects("Data.Song"))
         {
             string id = Text("ID"), english = Text("TitleEng"), korean = Text("TitleKor");
             if (id.Length == 0 || (korean.Length == 0 && english.Length == 0)) continue;
@@ -49,13 +50,15 @@ public static class PiuRiseTitles
     /// <summary>
     /// BinaryFormatter 자료를 값으로만 읽는다. BinaryFormatter처럼 자료가 시키는 형식을 만들어 내지 않으므로 안전하다(MS-NRBF).
     /// </summary>
-    private sealed class NrbfReader(byte[] data)
+    private sealed class NrbfReader(byte[] data) : IDisposable
     {
         private sealed record Layout(string Name, string[] Members, (byte Kind, byte Primitive)[] Types);
         private sealed record Reference(int Id);
         private sealed record Nulls(int Count);
 
         private readonly BinaryReader _r = new(new MemoryStream(data, writable: false), Encoding.UTF8);
+
+        public void Dispose() => _r.Dispose();
         private readonly Dictionary<int, Layout> _layouts = [];
         private readonly Dictionary<int, object?> _objects = [];
         private readonly List<(string Type, Dictionary<string, object?> Members)> _classes = [];
