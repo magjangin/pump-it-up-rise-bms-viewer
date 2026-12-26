@@ -179,6 +179,26 @@ public sealed class BmsExportRulesTests
         Assert.Empty(result.Warnings);
     }
 
+    [Fact]
+    public void BmsEventGrid_AppendLinesUsesInvariantCulture()
+    {
+        var grid = new BmsEventGrid();
+        Assert.True(grid.PlaceTap(12.0, "16", "01"));
+
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("ar-SA");
+            var sb = new System.Text.StringBuilder();
+            grid.AppendLines(sb);
+            Assert.Equal("#01216:01" + Environment.NewLine, sb.ToString());
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
     private static byte[] BuildNx20(float msStart, float bpm, float beatPerLine, uint[][] rows)
     {
         using var ms = new MemoryStream();

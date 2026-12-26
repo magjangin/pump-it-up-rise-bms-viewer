@@ -5,7 +5,7 @@
 - **대상 경로:** `H:\pump it up hwa`(450곡) 우선, 없으면 `H:\steam\steamapps\common\PUMP IT UP RISE`(598곡, Steam Build `27638235`, LastUpdated `2026-12-24`, `AutoUpdateBehavior=0` 미고정) 스캔.
 - **복호화 & 파싱:** `DataAssets\<SHA256(prefix + key)>` 파일을 `SecurityPlayerPrefs`(AES-256-CBC / PBKDF2-SHA1 1000회)로 복호화해 **NX20** 바이너리 스텝(v0/v2, division 메타데이터 쌍, RLE 빈 줄 `0x80` 포함)과 **MP3** 오디오를 추출한다. 커버는 `aa\StandaloneWindows64\preview_assets_<ID>\preview_*.bundle`에서 디코딩한다.
 - **BMS 규격:** `#BMSEDITER_PROFILE pump_it_up_rise` (`16, 11, 12, 13, 14` 1P 5키, Double/HalfDouble은 `26, 21, 22, 23, 24` 2P 추가, `#WAV01` tap / `#WAV02` hold_start / `#WAV03` hold_end).
-- **테스트:** `PiuRiseBmsViewer.Tests` (xUnit, 현재 54개 테스트).
+- **테스트:** `PiuRiseBmsViewer.Tests` (xUnit, 현재 59개 테스트).
 
 ```powershell
 dotnet build "H:\source\repos\pump-it-up-rise-bms-viewer\PiuRiseBmsViewer.csproj" -c Release
@@ -40,7 +40,7 @@ dotnet "H:\source\repos\pump-it-up-rise-bms-viewer\bin\Release\net10.0\PiuRiseBm
 - 전체 3,217개 채보 중 8분의 1(노트 241,528개)을 다시 읽은 비교: 3ms 넘게 어긋난 노트 0개(최대 1.25ms, 예전 최대 4.15ms). 모드(`PIURiseCustom`)는 v0.4.6부터 격자 밖 변속 뒤의 밀림도 메우므로 **변속이 많은 곡은 v0.4.6 이상에서 플레이할 것.**
 - **왕복 대조(2026-12-24, 5키 채보만. 2026-12-26 모드 v0.8.1로 Steam판을 다시 대조: 2,137개 중 `1834` S22·S25의 노트 5개만 1/768칸 차이):** 모드 v0.4.11의 해석기로 다시 읽어 빠진 노트 0개, 최대 오차 1.2ms(450곡판 1,952개)·1.6ms(Steam판 빌드 `27638235` 2,137개). v0.4.9에서는 Steam판 5개 채보에서 노트가 빠지고 3ms를 넘는 노트가 12,872개였으니 **모드는 v0.4.11 이상을 쓸 것.** HalfDouble·Double은 모드가 5키만 지원해 옆 채널(2x) 노트가 빠진다.
 - 두 판 비교(2026-12-23): 3,217개 채보의 이벤트가 두 판에서 모두 같다(예전 차이 16개 해소).
-- 테스트: `BmsEventGridPlacementTests` 포함 xUnit 54개 통과.
+- 테스트: `BmsEventGridPlacementTests` 포함 xUnit 59개 통과.
 
 ## 화면 모양 (2026-12-23)
 
