@@ -65,10 +65,22 @@ public sealed class BmsExportRulesTests
     [Theory]
     [InlineData("S10|HalfDouble", "S10_HalfDouble")]
     [InlineData("LPT1.bms", "_LPT1.bms")]
+    [InlineData("CONIN$", "_CONIN$")]
+    [InlineData("conout$.bms", "_conout$.bms")]
+    [InlineData("bad\u007fname", "bad_name")]
     [InlineData(" . ", "fallback")]
     public void Sanitize_ProducesWindowsSafeNames(string input, string expected)
     {
         Assert.Equal(expected, FileNameSanitizer.Sanitize(input, "fallback"));
+    }
+
+    [Fact]
+    public void Sanitize_DoesNotSplitSurrogatePairAtMaxLength()
+    {
+        string input = new string('a', 119) + "\U0001F3B5";
+        string sanitized = FileNameSanitizer.Sanitize(input);
+        Assert.Equal(119, sanitized.Length);
+        Assert.False(char.IsHighSurrogate(sanitized[^1]));
     }
 
     [Fact]

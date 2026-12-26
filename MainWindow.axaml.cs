@@ -343,7 +343,8 @@ public partial class MainWindow : Window
     {
         _exportBusy = false;
         DisposeRetiredBitmaps();
-        UpdateExportButtons();
+        if (!_isClosed)
+            UpdateExportButtons();
     }
 
     private void ReplaceCoverBitmap(WriteableBitmap? next)
