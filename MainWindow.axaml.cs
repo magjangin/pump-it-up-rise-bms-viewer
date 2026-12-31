@@ -345,6 +345,7 @@ public partial class MainWindow : Window
             int mergedNotes = 0;
             var warnings = new List<string>();
             bool audioSaved = false;
+            bool coverSaved = false;
             await Task.Run(() =>
             {
                 Directory.CreateDirectory(outDir);
@@ -354,6 +355,14 @@ public partial class MainWindow : Window
                     string safeExt = FileNameSanitizer.Sanitize(a.Ext.TrimStart('.'), "mp3");
                     File.WriteAllBytes(Path.Combine(outDir, $"music.{safeExt}"), a.Bytes);
                     audioSaved = true;
+                }
+
+                if (coverBmp != null)
+                {
+                    using var ms = new MemoryStream();
+                    coverBmp.Save(ms, new PngBitmapEncoderOptions());
+                    File.WriteAllBytes(Path.Combine(outDir, "cover.png"), ms.ToArray());
+                    coverSaved = true;
                 }
 
                 var usedNames = FileNameSanitizer.CreateNameSet();
@@ -371,17 +380,8 @@ public partial class MainWindow : Window
 
             if (_isClosed) return; // 창이 닫히면서 coverBmp가 이미 Dispose됨
 
-            if (coverBmp != null)
-            {
-                using var ms = new MemoryStream();
-                coverBmp.Save(ms, new PngBitmapEncoderOptions());
-                var pngBytes = ms.ToArray();
-                await Task.Run(() => File.WriteAllBytes(Path.Combine(outDir, "cover.png"), pngBytes));
-                if (_isClosed) return;
-            }
-
             StatusText.Text = WithWarning(
-                $"추출 완료: {outDir} (BMS {bmsSaved}개, 오디오 {(audioSaved ? "O" : "X")}, 커버 {(coverBmp != null ? "O" : "X")})",
+                $"추출 완료: {outDir} (BMS {bmsSaved}개, 오디오 {(audioSaved ? "O" : "X")}, 커버 {(coverSaved ? "O" : "X")})",
                 BmsExportResult.FormatWarnings(mergedNotes, warnings));
         }
         catch (Exception ex)
