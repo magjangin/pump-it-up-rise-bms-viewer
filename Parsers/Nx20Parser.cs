@@ -16,6 +16,9 @@ public static class Nx20Parser
     private const byte SkipFlag = 0x02;
     private const int NormalType = 3;
     private const int NeedCheckBit = 0x40;
+    private const int LongStart = 0x04;
+    private const int LongMiddle = 0x08;
+    private const int LongEnd = 0x0C;
 
     private sealed record Block(int Index, double StartMs, double Bpm, double MsPerLine, double PosPerLine, int Rows, bool IsSkip);
 
@@ -32,44 +35,111 @@ public static class Nx20Parser
         if (data.Length < 24 || Encoding.ASCII.GetString(data, 0, 4) != "NX20")
             throw new InvalidDataException("유효한 NX20 스텝 파일이 아닙니다.");
 
-        using var ms = new MemoryStream(data, writable: false);
-        using var br = new BinaryReader(ms);
+        using var stream = new MemoryStream(data, writable: false);
+        using var br = new BinaryReader(stream);
 
+        var collector = new Collector();
+        var (nLanes, nBlocks) = ReadFileHeader(br, collector.Preview);
+        for (int block = 0; block < nBlocks && Remaining(br) >= 12; block++)
+            collector.ReadBlock(br, block, nLanes);
+
+        collector.CloseOpenHolds();
+        return collector.ToChart(songId, chartName, nLanes);
+    }
+
+    private static long Remaining(BinaryReader br) => br.BaseStream.Length - br.BaseStream.Position;
+
+    /// <summary>8바이트 (key, val) 쌍 <paramref name="count"/>개가 남은 데이터에 들어가는지.</summary>
+    private static bool FitsPairs(BinaryReader br, int count) => count >= 0 && (long)count * 8 <= Remaining(br);
+
+    private static (int Lanes, int Blocks) ReadFileHeader(BinaryReader br, StringBuilder preview)
+    {
         br.ReadBytes(4); // "NX20"
         int version = br.ReadInt32();
         int nLanes = br.ReadInt32();
         if (nLanes <= 0 || nLanes > MaxLanes)
             throw new InvalidDataException($"유효하지 않은 레인 수입니다: {nLanes}");
 
-        int unk1 = br.ReadInt32();
+        br.ReadInt32(); // unk1
         int nMeta = br.ReadInt32();
-        if (nMeta < 0 || (long)nMeta * 8 > data.Length - ms.Position)
+        if (!FitsPairs(br, nMeta))
             throw new InvalidDataException($"유효하지 않은 메타데이터 개수입니다: {nMeta}");
 
-        var rawSb = new StringBuilder();
-        rawSb.AppendLine($"NX20 v{version} | Lanes={nLanes} | Meta={nMeta}");
+        preview.AppendLine($"NX20 v{version} | Lanes={nLanes} | Meta={nMeta}");
         for (int i = 0; i < nMeta; i++)
         {
             int k = br.ReadInt32();
             int v = br.ReadInt32();
-            rawSb.AppendLine($"  meta[{i}]: key={k}, val={v}");
+            preview.AppendLine($"  meta[{i}]: key={k}, val={v}");
         }
 
-        if (ms.Position + 4 > data.Length)
+        if (Remaining(br) < 4)
             throw new InvalidDataException("NX20 블록 헤더가 손상되었습니다.");
 
         int nBlocks = br.ReadInt32();
         if (nBlocks < 0)
             throw new InvalidDataException($"유효하지 않은 블록 수입니다: {nBlocks}");
-        rawSb.AppendLine($"Blocks: {nBlocks}");
+        preview.AppendLine($"Blocks: {nBlocks}");
+        return (nLanes, nBlocks);
+    }
 
-        var blocks = new List<Block>();
-        var cells = new List<(Cell Start, Cell End, int Lane)>();
-        var activeHolds = new Dictionary<int, ActiveHold>();
-        double lastBpm = -1.0;
-        int decorations = 0, items = 0;
+    /// <summary>블록 안의 한 갈래(division) 머리글.</summary>
+    private readonly record struct Division(float StartMs, float Bpm, float BeatPerLine, byte BeatSplit, bool IsSkip, int Rows)
+    {
+        public bool HasValidBpm => float.IsFinite(Bpm) && Bpm > 0;
 
-        for (int bi = 0; bi < nBlocks && ms.Position + 12 <= data.Length; bi++)
+        public double LinesPerBeat => BeatSplit > 0
+            ? BeatSplit
+            : float.IsFinite(BeatPerLine) && BeatPerLine > 0 ? 1.0 / BeatPerLine : 4.0;
+
+        public static Division Read(BinaryReader br, StringBuilder preview, int block, int index)
+        {
+            float startMs = br.ReadSingle();
+            float bpm = br.ReadSingle();
+            float beatPerLine = br.ReadSingle();
+            br.ReadSingle(); // msGap
+            br.ReadSingle(); // speed
+            byte beatSplit = br.ReadByte();
+            br.ReadByte();   // nBeatPerMeasure
+            byte bmFlags = br.ReadByte();
+            br.ReadByte();   // reserved
+
+            int nMeta = br.ReadInt32();
+            if (!FitsPairs(br, nMeta))
+                throw new InvalidDataException($"유효하지 않은 division 메타데이터 개수입니다: {nMeta}");
+            for (int i = 0; i < nMeta; i++)
+            {
+                int k = br.ReadInt32();
+                int v = br.ReadInt32();
+                preview.AppendLine($"  divMeta[{block}.{index}.{i}]: key={k}, val={v}");
+            }
+
+            if (Remaining(br) < 4)
+                throw new InvalidDataException("NX20 division row 헤더가 손상되었습니다.");
+
+            int rows = br.ReadInt32();
+            if (rows < 0)
+                throw new InvalidDataException($"유효하지 않은 row 수입니다: {rows}");
+            if (!float.IsFinite(startMs))
+                throw new InvalidDataException($"유효하지 않은 msStart 값입니다: {startMs}");
+
+            return new Division(startMs, bpm, beatPerLine, beatSplit, (bmFlags & SkipFlag) != 0, rows);
+        }
+    }
+
+    /// <summary>블록을 차례로 읽으며 노트와 시간표 재료를 모은다.</summary>
+    private sealed class Collector
+    {
+        private readonly List<Block> _blocks = [];
+        private readonly List<(Cell Start, Cell End, int Lane)> _cells = [];
+        private readonly Dictionary<int, ActiveHold> _activeHolds = [];
+        private double? _lastBpm;
+        private int _decorations;
+        private int _items;
+
+        public StringBuilder Preview { get; } = new();
+
+        public void ReadBlock(BinaryReader br, int block, int nLanes)
         {
             br.ReadBytes(4); // Block_h_t
             br.ReadInt32();  // unk
@@ -77,167 +147,160 @@ public static class Nx20Parser
             if (nDivs < 0)
                 throw new InvalidDataException($"유효하지 않은 division 수입니다: {nDivs}");
 
-            for (int di = 0; di < nDivs && ms.Position + 32 <= data.Length; di++)
+            for (int index = 0; index < nDivs && Remaining(br) >= 32; index++)
+                ReadDivision(br, Division.Read(br, Preview, block, index), block, index, nLanes);
+        }
+
+        private void ReadDivision(BinaryReader br, Division division, int block, int index, int nLanes)
+        {
+            if (division.HasValidBpm)
+                _lastBpm = division.Bpm;
+            double bpm = _lastBpm ?? 120.0;
+            double msPerLine = division.IsSkip ? 0.0 : 60000.0 / (division.LinesPerBeat * bpm);
+            if (!double.IsFinite(msPerLine))
+                msPerLine = 0.0;
+
+            // 갈래가 여러 개여도 게임이 기본으로 고르는 첫 갈래만 쓴다. 나머지는 읽어 넘긴다.
+            bool isPlayed = index == 0;
+            int blockIndex = _blocks.Count;
+            if (isPlayed)
             {
-                float msStart = br.ReadSingle();
-                float bpm = br.ReadSingle();
-                float beatPerLine = br.ReadSingle();
-                float msGap = br.ReadSingle();
-                float speed = br.ReadSingle();
-                byte nBeatSplit = br.ReadByte();
-                byte nBeatPerMeasure = br.ReadByte();
-                byte bmFlags = br.ReadByte();
-                byte reserved = br.ReadByte();
+                _blocks.Add(new Block(
+                    blockIndex, division.StartMs, bpm, msPerLine, 1.0 / (division.LinesPerBeat * 4.0),
+                    division.Rows, division.IsSkip || msPerLine <= 0));
+            }
 
-                int nDivMeta = br.ReadInt32();
-                if (nDivMeta < 0 || (long)nDivMeta * 8 > data.Length - ms.Position)
-                    throw new InvalidDataException($"유효하지 않은 division 메타데이터 개수입니다: {nDivMeta}");
-                for (int ei = 0; ei < nDivMeta; ei++)
-                {
-                    int ek = br.ReadInt32();
-                    int ev = br.ReadInt32();
-                    rawSb.AppendLine($"  divMeta[{bi}.{di}.{ei}]: key={ek}, val={ev}");
-                }
+            Preview.AppendLine(
+                $"Block {block}.{index}: msStart={division.StartMs:0.#}, BPM={division.Bpm:0.##}, split={division.BeatSplit}, " +
+                $"bpl={division.BeatPerLine:0.###}, rows={division.Rows}{(division.IsSkip ? ", skip" : "")}{(isPlayed ? "" : ", 사용 안 함")}");
 
-                if (ms.Position + 4 > data.Length)
-                    throw new InvalidDataException("NX20 division row 헤더가 손상되었습니다.");
+            for (int row = 0; row < division.Rows && Remaining(br) >= 4; row++)
+                ReadRow(br, new Cell(blockIndex, row, division.StartMs + row * msPerLine), nLanes, isPlayed);
+        }
 
-                int nRows = br.ReadInt32();
-                if (nRows < 0)
-                    throw new InvalidDataException($"유효하지 않은 row 수입니다: {nRows}");
+        private void ReadRow(BinaryReader br, Cell cell, int nLanes, bool isPlayed)
+        {
+            uint first = br.ReadUInt32();
+            if ((first & 0xFF) == 0x80)
+                return; // 빈 줄 RLE
 
-                if (!float.IsFinite(msStart))
-                    throw new InvalidDataException($"유효하지 않은 msStart 값입니다: {msStart}");
-
-                bool hasValidBpm = float.IsFinite(bpm) && bpm > 0;
-                double effBpm = hasValidBpm ? bpm : (lastBpm > 0 ? lastBpm : 120.0);
-                double linesPerBeat = nBeatSplit > 0
-                    ? nBeatSplit
-                    : (float.IsFinite(beatPerLine) && beatPerLine > 0 ? 1.0 / beatPerLine : 4.0);
-                bool isSkip = (bmFlags & SkipFlag) != 0;
-                double msPerLine = isSkip ? 0.0 : 60000.0 / (linesPerBeat * effBpm);
-                if (!double.IsFinite(msPerLine))
-                    msPerLine = 0.0;
-                if (hasValidBpm)
-                    lastBpm = bpm;
-
-                bool isPlayed = di == 0;
-                int blockIndex = blocks.Count;
+            for (int lane = 0; lane < nLanes; lane++)
+            {
+                if (lane > 0 && Remaining(br) < 4)
+                    break;
+                uint word = lane == 0 ? first : br.ReadUInt32();
                 if (isPlayed)
-                    blocks.Add(new Block(blockIndex, msStart, effBpm, msPerLine, 1.0 / (linesPerBeat * 4.0), nRows, isSkip || msPerLine <= 0));
-
-                rawSb.AppendLine($"Block {bi}.{di}: msStart={msStart:0.#}, BPM={bpm:0.##}, split={nBeatSplit}, bpl={beatPerLine:0.###}, rows={nRows}{(isSkip ? ", skip" : "")}{(isPlayed ? "" : ", 사용 안 함")}");
-
-                for (int r = 0; r < nRows && ms.Position + 4 <= data.Length; r++)
-                {
-                    var cell = new Cell(blockIndex, r, msStart + r * msPerLine);
-
-                    uint first = br.ReadUInt32();
-                    if ((first & 0xFF) == 0x80)
-                        continue; // 빈 줄 RLE
-
-                    for (int lane = 0; lane < nLanes; lane++)
-                    {
-                        if (lane > 0 && ms.Position + 4 > data.Length)
-                            break;
-                        uint w = lane == 0 ? first : br.ReadUInt32();
-                        byte attr = (byte)(w & 0xFF);
-                        int typ = attr & 0x03;
-                        int lng = attr & 0x0C;
-
-                        if (typ == 0 || !isPlayed) continue;
-                        if (typ != NormalType)
-                        {
-                            items++;
-                            continue;
-                        }
-
-                        bool isJudged = (attr & NeedCheckBit) != 0;
-                        if (lng == 4) // LongStart
-                        {
-                            activeHolds[lane] = new ActiveHold(cell) { IsJudged = isJudged };
-                        }
-                        else if (lng == 8) // LongMiddle: 몸통은 판정 여부만 본다
-                        {
-                            if (isJudged && activeHolds.TryGetValue(lane, out var hold))
-                                hold.IsJudged = true;
-                        }
-                        else if (lng == 12) // LongEnd
-                        {
-                            bool hasStart = activeHolds.Remove(lane, out var hold);
-                            if (isJudged || hold is { IsJudged: true })
-                                cells.Add((hasStart ? hold!.Start : cell, cell, lane));
-                            else
-                                decorations++;
-                        }
-                        else if (isJudged) // Tap
-                        {
-                            cells.Add((cell, cell, lane));
-                        }
-                        else
-                        {
-                            decorations++;
-                        }
-                    }
-                }
+                    AddNote((byte)(word & 0xFF), cell, lane);
             }
         }
 
-        // 미종료 홀드는 단타로 마무리
-        foreach (var (lane, hold) in activeHolds.OrderBy(h => h.Key))
+        private void AddNote(byte attr, Cell cell, int lane)
         {
-            if (hold.IsJudged)
-                cells.Add((hold.Start, hold.Start, lane));
-            else
-                decorations++;
+            int type = attr & 0x03;
+            if (type == 0)
+                return;
+            if (type != NormalType)
+            {
+                _items++;
+                return;
+            }
+
+            bool isJudged = (attr & NeedCheckBit) != 0;
+            switch (attr & 0x0C)
+            {
+                case LongStart:
+                    _activeHolds[lane] = new ActiveHold(cell) { IsJudged = isJudged };
+                    break;
+
+                case LongMiddle: // 몸통은 판정 여부만 본다
+                    if (isJudged && _activeHolds.TryGetValue(lane, out var body))
+                        body.IsJudged = true;
+                    break;
+
+                case LongEnd:
+                    _activeHolds.Remove(lane, out var hold);
+                    if (isJudged || hold is { IsJudged: true })
+                        _cells.Add((hold?.Start ?? cell, cell, lane));
+                    else
+                        _decorations++;
+                    break;
+
+                default:
+                    if (isJudged)
+                        _cells.Add((cell, cell, lane));
+                    else
+                        _decorations++;
+                    break;
+            }
         }
 
-        // 마지막 노트 뒤의 블록(곡이 끝난 뒤에 숨겨 둔 장식 등)은 시간표에 넣지 않는다
-        double lastNoteMs = cells.Count > 0 ? cells.Max(c => Math.Max(c.Start.Ms, c.End.Ms)) : double.PositiveInfinity;
-        var timeline = new StepTimeline();
-        foreach (var b in blocks)
+        /// <summary>끝나지 않은 홀드는 단타로 마무리한다.</summary>
+        public void CloseOpenHolds()
         {
-            if (!b.IsSkip && b.Rows > 0 && b.StartMs <= lastNoteMs)
-                timeline.Append(b.Index, b.StartMs, b.Bpm, b.MsPerLine, b.PosPerLine, b.Rows);
+            foreach (var (lane, hold) in _activeHolds.OrderBy(h => h.Key))
+            {
+                if (hold.IsJudged)
+                    _cells.Add((hold.Start, hold.Start, lane));
+                else
+                    _decorations++;
+            }
+            _activeHolds.Clear();
         }
 
-        var notes = new List<ParsedNote>(cells.Count);
-        foreach (var (start, end, lane) in cells)
+        private StepTimeline BuildTimeline()
         {
-            notes.Add(new ParsedNote(
-                start.Ms / 1000.0,
-                Math.Max(start.Ms, end.Ms) / 1000.0,
-                timeline.PositionOf(start.Block, start.Row, start.Ms),
-                timeline.PositionOf(end.Block, end.Row, Math.Max(start.Ms, end.Ms)),
-                lane));
+            // 마지막 노트 뒤의 블록(곡이 끝난 뒤에 숨겨 둔 장식 등)은 시간표에 넣지 않는다
+            double lastNoteMs = _cells.Count > 0 ? _cells.Max(c => Math.Max(c.Start.Ms, c.End.Ms)) : double.PositiveInfinity;
+            var timeline = new StepTimeline();
+            foreach (var b in _blocks)
+            {
+                if (!b.IsSkip && b.Rows > 0 && b.StartMs <= lastNoteMs)
+                    timeline.Append(b.Index, b.StartMs, b.Bpm, b.MsPerLine, b.PosPerLine, b.Rows);
+            }
+            return timeline;
         }
 
-        var bpmEvents = new List<BpmEvent>();
+        public ParsedChart ToChart(string songId, string chartName, int nLanes)
+        {
+            var timeline = BuildTimeline();
+            var bpmEvents = BuildBpmEvents(timeline);
+
+            // 같은 시각·같은 레인은 파일에 적힌 순서를 지킨다(List.Sort는 순서를 뒤섞는다)
+            List<ParsedNote> notes = [.. _cells
+                .Select(c =>
+                {
+                    double endMs = Math.Max(c.Start.Ms, c.End.Ms);
+                    return new ParsedNote(
+                        c.Start.Ms / 1000.0,
+                        endMs / 1000.0,
+                        timeline.PositionOf(c.Start.Block, c.Start.Row, c.Start.Ms),
+                        timeline.PositionOf(c.End.Block, c.End.Row, endMs),
+                        c.Lane);
+                })
+                .OrderBy(n => n.TimeSec)
+                .ThenBy(n => n.LaneIndex)];
+
+            double durationSec = notes.Count > 0 ? notes.Max(n => Math.Max(n.TimeSec, n.EndTimeSec)) : 0.0;
+            int holds = notes.Count(n => n.IsHold);
+            if (_decorations > 0 || _items > 0)
+                Preview.AppendLine($"내보내지 않음: 판정 없는 장식 {_decorations}개, 아이템·특수 칸 {_items}개");
+            Preview.AppendLine($"Total Notes: {notes.Count} (Tap={notes.Count - holds}, Hold={holds}), Duration={durationSec:0.0}s");
+
+            return new ParsedChart(songId, chartName, nLanes, bpmEvents[0].Bpm, durationSec, notes, bpmEvents, Preview.ToString());
+        }
+    }
+
+    private static List<BpmEvent> BuildBpmEvents(StepTimeline timeline)
+    {
+        var events = new List<BpmEvent>();
         foreach (var k in timeline.Knots)
         {
-            if (bpmEvents.Count == 0 || Math.Abs(k.Bpm - bpmEvents[^1].Bpm) > 0.0005)
-                bpmEvents.Add(new BpmEvent(k.Ms / 1000.0, k.Pos, k.Bpm));
+            if (events.Count == 0 || Math.Abs(k.Bpm - events[^1].Bpm) > 0.0005)
+                events.Add(new BpmEvent(k.Ms / 1000.0, k.Pos, k.Bpm));
         }
 
-        // 같은 시각·같은 레인은 파일에 적힌 순서를 지킨다(List.Sort는 순서를 뒤섞는다)
-        notes = [.. notes.OrderBy(n => n.TimeSec).ThenBy(n => n.LaneIndex)];
-
-        if (bpmEvents.Count == 0)
-            bpmEvents.Add(new BpmEvent(0, 0, 120.0));
-
-        double durationSec = notes.Count > 0 ? notes.Max(n => Math.Max(n.TimeSec, n.EndTimeSec)) : 0.0;
-        if (decorations > 0 || items > 0)
-            rawSb.AppendLine($"내보내지 않음: 판정 없는 장식 {decorations}개, 아이템·특수 칸 {items}개");
-        rawSb.AppendLine($"Total Notes: {notes.Count} (Tap={notes.Count(n => !n.IsHold)}, Hold={notes.Count(n => n.IsHold)}), Duration={durationSec:0.0}s");
-
-        return new ParsedChart(
-            songId,
-            chartName,
-            nLanes,
-            bpmEvents[0].Bpm,
-            durationSec,
-            notes,
-            bpmEvents,
-            rawSb.ToString());
+        if (events.Count == 0)
+            events.Add(new BpmEvent(0, 0, 120.0));
+        return events;
     }
 }
