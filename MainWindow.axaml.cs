@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -6,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Hwa.Jackets;
 using PiuRiseBmsViewer.Models;
 using PiuRiseBmsViewer.Services;
@@ -31,10 +33,17 @@ public partial class MainWindow : Window
     private int _chartLoadGeneration;
     private bool _exportBusy;
     private bool _isClosed;
+    private readonly DispatcherTimer _searchTimer;
 
     public MainWindow()
     {
         InitializeComponent();
+        _searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            if (!_isClosed) ApplyFilter();
+        };
         var jackets = new JacketLoader("pump-it-up-rise"); // 곡 목록의 자켓을 읽는다.
         Closed += (_, _) => jackets.Dispose();
         InitGuide();
@@ -45,10 +54,14 @@ public partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _isClosed = true;
+        _searchTimer.Stop();
+        _scanGeneration++;
+        _songLoadGeneration++;
+        _chartLoadGeneration++;
         CoverImage.Source = null;
-        _currentCoverBitmap?.Dispose();
-        _currentCoverBitmap = null;
-        DisposeRetiredBitmaps();
+        ReplaceCoverBitmap(null);
+        if (!_exportBusy)
+            DisposeRetiredBitmaps();
         base.OnClosed(e);
     }
 
@@ -56,6 +69,8 @@ public partial class MainWindow : Window
 
     private async Task ScanAsync()
     {
+        if (_isClosed) return;
+        _searchTimer.Stop();
         string root = PathBox.Text ?? string.Empty;
         StatusText.Text = "스캔 중...";
         int scanGen = ++_scanGeneration;
@@ -90,20 +105,39 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnSearchChanged(object? sender, TextChangedEventArgs e) => ApplyFilter();
+    private void OnSearchChanged(object? sender, TextChangedEventArgs e)
+    {
+        if (_isClosed) return;
+        if (string.IsNullOrWhiteSpace(SearchBox.Text))
+        {
+            _searchTimer.Stop();
+            ApplyFilter();
+        }
+        else
+        {
+            _searchTimer.Stop();
+            _searchTimer.Start();
+        }
+    }
 
     private void ApplyFilter()
     {
-        string q = (SearchBox.Text ?? string.Empty).Trim();
+        string q = NormalizeNfc((SearchBox.Text ?? string.Empty).Trim());
         _filteredSongs = string.IsNullOrEmpty(q)
             ? _allSongs
             : _allSongs.Where(s =>
-                s.Id.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                s.ListTitle.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                s.Artist?.Contains(q, StringComparison.OrdinalIgnoreCase) == true).ToList();
+                ContainsQuery(s.Id, q) ||
+                ContainsQuery(s.ListTitle, q) ||
+                ContainsQuery(s.Artist, q)).ToList();
         SongList.ItemsSource = _filteredSongs.Select(s =>
             new SongRow(s.ListTitle, s.Artist, $"{DescribeLevels(s.Charts)}  ·  {s.Id}", s.Jacket)).ToList();
     }
+
+    private static string NormalizeNfc(string value) =>
+        value.IsNormalized(NormalizationForm.FormC) ? value : value.Normalize(NormalizationForm.FormC);
+
+    private static bool ContainsQuery(string? text, string normalizedQuery) =>
+        !string.IsNullOrEmpty(text) && NormalizeNfc(text).Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>"S 3-18  D 7-20"처럼 모드마다 가장 낮은 난이도와 가장 높은 난이도</summary>
     private static string DescribeLevels(IEnumerable<ChartSlot> charts) => string.Join("  ", charts
@@ -317,7 +351,8 @@ public partial class MainWindow : Window
                 var audio = PiuRiseScanner.ExtractAudioBytes(song);
                 if (audio is { } a)
                 {
-                    File.WriteAllBytes(Path.Combine(outDir, $"music.{a.Ext}"), a.Bytes);
+                    string safeExt = FileNameSanitizer.Sanitize(a.Ext.TrimStart('.'), "mp3");
+                    File.WriteAllBytes(Path.Combine(outDir, $"music.{safeExt}"), a.Bytes);
                     audioSaved = true;
                 }
 
@@ -338,8 +373,11 @@ public partial class MainWindow : Window
 
             if (coverBmp != null)
             {
-                await using var fs = File.Create(Path.Combine(outDir, "cover.png"));
-                coverBmp.Save(fs, new PngBitmapEncoderOptions());
+                using var ms = new MemoryStream();
+                coverBmp.Save(ms, new PngBitmapEncoderOptions());
+                var pngBytes = ms.ToArray();
+                await Task.Run(() => File.WriteAllBytes(Path.Combine(outDir, "cover.png"), pngBytes));
+                if (_isClosed) return;
             }
 
             StatusText.Text = WithWarning(

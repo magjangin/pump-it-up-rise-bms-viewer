@@ -62,3 +62,11 @@ dotnet "H:\source\repos\pump-it-up-rise-bms-viewer\bin\Release\net10.0\PiuRiseBm
 - 줄인 그림(짧은 변 112px)은 `%LOCALAPPDATA%\hwa-bms-viewer\jackets\pump-it-up-rise`에 남아 다음 실행 때 바로 나온다. 게임 파일의 크기나 수정 시각이 바뀌면 새로 읽고, 4000장을 넘으면 오래된 것부터 지운다. 폴더를 통째로 지워도 된다.
 - 자켓을 읽지 못하면 ♪ 칸으로 두고 목록·변환·추출은 그대로 돌아간다.
 - 확인: 실제 게임 자료로 모든 곡의 자켓을 읽어 보고, 창 없이 띄운 앱에서 목록·선택·중간으로 바로 내리기를 그림으로 확인했다.
+
+
+## UI/UX·생명주기 보강 (2026-12-31)
+
+- 검색 디바운스(`DispatcherTimer` 120ms, 빈 검색어/지우기 즉시 반영) 및 한글 NFC 정규화(`FormC`) 검색 적용.
+- `ScanAsync` 진입부 `_isClosed` 가드, `OnClosed` 세대 번호 증가 및 `_exportBusy` 중 비트맵 지연 해제 통일, `OnBrowseClicked` 중복 클릭 방지(`_browseBusy`)·드롭 이벤트 창 종료 가드 추가.
+- `OnExportPackageClicked`의 오디오 확장자 정제(`FileNameSanitizer.Sanitize`) 및 `cover.png` 디스크 쓰기 UI 스레드 분리(UI 스레드 PNG 인코딩 → `Task.Run` 파일 저장).
+- 기존 가상화(`Grid` `*` 행 + `ListBox`)·드래그 앤 드롭·`Styles/Hwa.axaml`·파서/내보내기 핵심 로직 유지.

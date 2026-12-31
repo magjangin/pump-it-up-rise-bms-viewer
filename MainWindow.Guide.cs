@@ -11,6 +11,8 @@ namespace PiuRiseBmsViewer;
 /// </summary>
 public partial class MainWindow
 {
+    private bool _browseBusy;
+
     private void InitGuide()
     {
         SongList.PropertyChanged += (_, e) =>
@@ -37,7 +39,7 @@ public partial class MainWindow
             e.DragEffects = DroppedFolder(e) is null ? DragDropEffects.None : DragDropEffects.Copy);
         AddHandler(DragDrop.DropEvent, (_, e) =>
         {
-            if (DroppedFolder(e) is { } folder) ScanFolder(folder);
+            if (!_isClosed && DroppedFolder(e) is { } folder) ScanFolder(folder);
         });
 
         UpdateListGuide();
@@ -78,6 +80,8 @@ public partial class MainWindow
 
     private async void OnBrowseClicked(object? sender, RoutedEventArgs e)
     {
+        if (_browseBusy || _isClosed) return;
+        _browseBusy = true;
         try
         {
             var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -92,6 +96,10 @@ public partial class MainWindow
         {
             if (!_isClosed)
                 StatusText.Text = $"폴더 선택 실패: {ex.Message}";
+        }
+        finally
+        {
+            _browseBusy = false;
         }
     }
 
