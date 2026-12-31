@@ -18,7 +18,9 @@ public partial class MainWindow : Window
 {
     private static readonly System.Text.UTF8Encoding Utf8NoBom = new(false);
 
-    private List<SongEntry> _allSongs = [];
+    private sealed record CachedSongItem(SongEntry Song, SongRow Row, string SearchKey);
+
+    private List<CachedSongItem> _allSongs = [];
     private List<SongEntry> _filteredSongs = [];
     private List<ChartSlot> _currentSlots = [];
     private SongEntry? _currentSong;
@@ -94,7 +96,10 @@ public partial class MainWindow : Window
         {
             var songs = await Task.Run(() => PiuRiseScanner.ScanSongs(root));
             if (_isClosed || scanGen != _scanGeneration) return;
-            _allSongs = songs.ToList();
+            _allSongs = songs.Select(s => new CachedSongItem(
+                s,
+                new SongRow(s.ListTitle, s.Artist, $"{DescribeLevels(s.Charts)}  ·  {s.Id}", s.Jacket),
+                BuildSearchKey(s.Id, s.ListTitle, s.Artist))).ToList();
             ApplyFilter();
             StatusText.Text = $"{_allSongs.Count}곡 발견";
         }
@@ -122,22 +127,25 @@ public partial class MainWindow : Window
 
     private void ApplyFilter()
     {
-        string q = NormalizeNfc((SearchBox.Text ?? string.Empty).Trim());
-        _filteredSongs = string.IsNullOrEmpty(q)
+        string q = NormalizeSearchKey(SearchBox.Text);
+        var matched = string.IsNullOrEmpty(q)
             ? _allSongs
-            : _allSongs.Where(s =>
-                ContainsQuery(s.Id, q) ||
-                ContainsQuery(s.ListTitle, q) ||
-                ContainsQuery(s.Artist, q)).ToList();
-        SongList.ItemsSource = _filteredSongs.Select(s =>
-            new SongRow(s.ListTitle, s.Artist, $"{DescribeLevels(s.Charts)}  ·  {s.Id}", s.Jacket)).ToList();
+            : _allSongs.Where(item => item.SearchKey.Contains(q, StringComparison.Ordinal)).ToList();
+        _filteredSongs = matched.Select(item => item.Song).ToList();
+        SongList.ItemsSource = matched.Select(item => item.Row).ToList();
     }
 
-    private static string NormalizeNfc(string value) =>
-        value.IsNormalized(NormalizationForm.FormC) ? value : value.Normalize(NormalizationForm.FormC);
+    private static string NormalizeSearchKey(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+        string trimmed = value.Trim();
+        string nfc = trimmed.IsNormalized(NormalizationForm.FormC) ? trimmed : trimmed.Normalize(NormalizationForm.FormC);
+        return nfc.ToLowerInvariant();
+    }
 
-    private static bool ContainsQuery(string? text, string normalizedQuery) =>
-        !string.IsNullOrEmpty(text) && NormalizeNfc(text).Contains(normalizedQuery, StringComparison.OrdinalIgnoreCase);
+    private static string BuildSearchKey(params string?[] fields) =>
+        string.Join('\n', fields.Where(f => !string.IsNullOrEmpty(f)).Select(f =>
+            (f!.IsNormalized(NormalizationForm.FormC) ? f : f.Normalize(NormalizationForm.FormC)).ToLowerInvariant()));
 
     /// <summary>"S 3-18  D 7-20"처럼 모드마다 가장 낮은 난이도와 가장 높은 난이도</summary>
     private static string DescribeLevels(IEnumerable<ChartSlot> charts) => string.Join("  ", charts
@@ -147,6 +155,7 @@ public partial class MainWindow : Window
 
     private async void OnSongSelected(object? sender, SelectionChangedEventArgs e)
     {
+        if (_isClosed) return;
         int idx = SongList.SelectedIndex;
         if (idx < 0 || idx >= _filteredSongs.Count) return;
 
@@ -222,6 +231,7 @@ public partial class MainWindow : Window
 
     private async void OnChartSelected(object? sender, SelectionChangedEventArgs e)
     {
+        if (_isClosed) return;
         var song = _currentSong;
         int chartIdx = ChartCombo.SelectedIndex;
         if (song == null || chartIdx < 0 || chartIdx >= _currentSlots.Count) return;
